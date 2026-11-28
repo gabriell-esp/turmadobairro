@@ -7,6 +7,7 @@ import { formatPhone } from "@/lib/validators";
 import { retryWhatsAppAction } from "@/app/actions/admin-orders";
 import { wppLogoutAction, wppStartAction, wppTestAction } from "@/app/actions/admin-system";
 import { ConfirmSubmit } from "@/components/client";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { AdminTitle, Panel } from "@/components/admin-ui";
 import { StatusBadge } from "@/components/ui";
 
@@ -33,9 +34,13 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
           <p className="mb-3 flex items-center gap-2">Estado: <span className={`badge ${status.connected ? "badge-green" : status.configured ? "badge-yellow" : "badge-red"}`}>{status.configured ? status.state : "NÃO CONFIGURADO"}</span></p>
           {!status.configured && <p className="text-sm text-muted">Defina WPP_BASE_URL, WPP_SESSION e WPP_SECRET_KEY no .env.production do servidor (passo a passo no DEPLOY.md, seção WhatsApp) e reinicie o app.</p>}
           {status.error && <p className="alert alert-error mb-3 text-sm">{status.error}</p>}
+          {status.connected && <p className="alert alert-ok mb-3 text-sm">WhatsApp conectado. Já pode enviar a mensagem de teste ao lado.</p>}
+          {/* Enquanto espera a leitura do QR, a tela consulta o servidor sozinha (a cada 3 s, por até 4 min) e troca para "conectado". */}
+          {!status.connected && (status.qrcode || status.state === "QRCODE" || status.state === "INITIALIZING") && <AutoRefresh seconds={3} maxSeconds={240} />}
           {status.qrcode && !status.connected && (
             <div className="mb-3">
               <p className="mb-2 text-sm font-bold">Escaneie com o WhatsApp do número da Turma (Aparelhos conectados):</p>
+              <p className="mb-2 text-xs text-muted">Depois de ler o QR, esta tela atualiza sozinha em alguns segundos.</p>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={status.qrcode.startsWith("data:") ? status.qrcode : `data:image/png;base64,${status.qrcode}`} alt="QR Code do WhatsApp" className="h-56 w-56 rounded-lg border-2 border-ink bg-white p-2" />
             </div>
