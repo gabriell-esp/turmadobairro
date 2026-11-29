@@ -1,4 +1,4 @@
-import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { SiteFooter, SiteHeader, WhatsAppFab } from "@/components/site-chrome";
 import { CookieBanner } from "@/components/client";
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
@@ -10,6 +10,7 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
       <SiteHeader />
       <main id="conteudo">{children}</main>
       <SiteFooter />
+      <WhatsAppFab />
       <CookieBanner />
     </>
   );

@@ -41,7 +41,7 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
             <T label="Nome do site" name="site_name" v={s.site_name} />
             <T label="Chamada (tagline)" name="tagline" v={s.tagline} />
             <T label="Instagram (URL)" name="instagram_url" v={s.instagram_url} />
-            <T label="WhatsApp de atendimento (com DDD)" name="whatsapp_contact" v={formatPhone(s.whatsapp_contact)} />
+            <T label="WhatsApp de atendimento (com DDD) — usado no botão flutuante do site" name="whatsapp_contact" v={formatPhone(s.whatsapp_contact)} />
             <T label="E-mail de contato" name="contact_email" v={s.contact_email} />
             <div className="field"><label>Texto padrão de retirada do abadá</label><textarea name="pickup_text" rows={3} className="input" defaultValue={s.pickup_text} /></div>
             <h3 className="h-display pt-2 text-xl text-navy">LGPD</h3>

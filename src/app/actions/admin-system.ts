@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { assertPermission } from "@/lib/auth";
 import { hashPassword } from "@/lib/crypto";
 import { isFullName, normalizePhone, validatePassword, cleanName } from "@/lib/validators";
-import { logoutWppSession, sendWhatsAppText, startWppSession } from "@/lib/wpp";
+import { getWppPhoneNumber, logoutWppSession, sendWhatsAppText, startWppSession } from "@/lib/wpp";
+import { setSetting } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 
 const go = (path: string, kind: "msg" | "err", text: string): never => redirect(`${path}?${kind}=${encodeURIComponent(text)}`);
@@ -102,6 +103,17 @@ export async function wppLogoutAction() {
   try { await logoutWppSession(); } catch (e) { go("/admin/whatsapp", "err", e instanceof Error ? e.message : "Falha ao desconectar."); }
   await audit({ id: admin.id, name: admin.name }, "whatsapp.logout");
   go("/admin/whatsapp", "msg", "Sessão do WhatsApp encerrada.");
+}
+
+/** Usa o número conectado ao WhatsApp como WhatsApp de atendimento (botão flutuante, rodapé e página de contato). */
+export async function wppUseNumberForSiteAction() {
+  const admin = await assertPermission("settings.manage");
+  const phone = await getWppPhoneNumber();
+  if (!phone) go("/admin/whatsapp", "err", "Não consegui ler o número conectado. Confira se o WhatsApp está conectado e tente de novo.");
+  await setSetting("whatsapp_contact", phone!);
+  await audit({ id: admin.id, name: admin.name }, "whatsapp.use_number_for_site");
+  revalidatePath("/", "layout");
+  go("/admin/whatsapp", "msg", "Pronto: o botão de WhatsApp do site agora abre conversa com o número conectado.");
 }
 
 export async function wppTestAction(formData: FormData) {

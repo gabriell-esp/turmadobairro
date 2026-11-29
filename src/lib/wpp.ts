@@ -75,6 +75,25 @@ export async function startWppSession(): Promise<WppStatus> {
   }
 }
 
+/** Extrai o número (só dígitos, 55 + DDD + número) do "wid" do WhatsApp ("5549999991234@c.us" ou { user, _serialized }). */
+export function parseWppNumber(raw: unknown): string | null {
+  const obj = (raw ?? null) as { _serialized?: string; user?: string } | null;
+  const text = typeof raw === "string" ? raw : obj?._serialized ?? obj?.user ?? "";
+  const digits = String(text).split("@")[0].replace(/\D/g, "");
+  return digits.length >= 12 && digits.length <= 13 ? digits : null;
+}
+
+/** Número do WhatsApp conectado à sessão ou null se não der para saber. */
+export async function getWppPhoneNumber(): Promise<string | null> {
+  try {
+    const { status, data } = await wpp<{ response?: { phoneNumber?: unknown; wid?: unknown } }>("/host-device");
+    if (status >= 400) return null;
+    return parseWppNumber(data?.response?.phoneNumber ?? data?.response?.wid);
+  } catch {
+    return null;
+  }
+}
+
 export async function logoutWppSession() {
   await wpp("/logout-session", { method: "POST" });
 }

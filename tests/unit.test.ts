@@ -5,6 +5,7 @@ import { isMercadoPagoUrl, resolveBuyerPhone, ageOn, formatCpf, isFullName, isVa
 import { parsePriceCents } from "@/lib/validators";
 import { isHexColor } from "@/components/shirt-art";
 import { excludedPaymentTypes, parsePayMethods, verifyWebhookSignature } from "@/lib/mercadopago";
+import { parseWppNumber } from "@/lib/wpp";
 import { csvCell } from "@/lib/csv";
 import { findInternalDuplicates } from "@/lib/orders";
 import { safeNext } from "@/lib/auth-pure";
@@ -72,6 +73,20 @@ describe("WhatsApp na finalização", () => {
     const r = resolveBuyerPhone("123", "5549999991234"); // digitou errado: não cai no da conta
     expect(r.phone).toBeNull();
     expect(r.error).toMatch(/inválido/);
+  });
+});
+
+describe("número do WhatsApp conectado", () => {
+  it("lê o wid em texto ou objeto", () => {
+    expect(parseWppNumber("5549999991234@c.us")).toBe("5549999991234");
+    expect(parseWppNumber({ user: "5549999991234", server: "c.us", _serialized: "5549999991234@c.us" })).toBe("5549999991234");
+    expect(parseWppNumber({ user: "554933331234" })).toBe("554933331234");
+  });
+  it("recusa valor vazio ou estranho", () => {
+    expect(parseWppNumber(null)).toBeNull();
+    expect(parseWppNumber(undefined)).toBeNull();
+    expect(parseWppNumber("abc@c.us")).toBeNull();
+    expect(parseWppNumber("123@c.us")).toBeNull();
   });
 });
 

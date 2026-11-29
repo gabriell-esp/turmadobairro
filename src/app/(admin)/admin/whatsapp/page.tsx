@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
-import { requirePermission } from "@/lib/auth";
-import { getWppStatus } from "@/lib/wpp";
+import { can, requirePermission } from "@/lib/auth";
+import { getSettings } from "@/lib/settings";
+import { getWppPhoneNumber, getWppStatus } from "@/lib/wpp";
 import { fmtDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/validators";
 import { retryWhatsAppAction } from "@/app/actions/admin-orders";
-import { wppLogoutAction, wppStartAction, wppTestAction } from "@/app/actions/admin-system";
+import { wppLogoutAction, wppStartAction, wppTestAction, wppUseNumberForSiteAction } from "@/app/actions/admin-system";
 import { ConfirmSubmit } from "@/components/client";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { AdminTitle, Panel } from "@/components/admin-ui";
@@ -15,14 +16,17 @@ export const metadata: Metadata = { title: "WhatsApp" };
 export const dynamic = "force-dynamic";
 
 export default async function WhatsAppPage({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string }> }) {
-  await requirePermission("whatsapp.manage");
+  const user = await requirePermission("whatsapp.manage");
   const sp = await searchParams;
-  const [status, messages, counts] = await Promise.all([
+  const [status, settings, messages, counts] = await Promise.all([
     getWppStatus(),
+    getSettings(),
     db.whatsAppMessage.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
     db.whatsAppMessage.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
   const c = Object.fromEntries(counts.map((x) => [x.status, x._count._all]));
+  const connectedPhone = status.connected ? await getWppPhoneNumber() : null;
+  const sitePhone = settings.whatsapp_contact.replace(/D/g, "");
   return (
     <>
       <AdminTitle title="WhatsApp (WPPConnect)">Conexão do número que envia as confirmações de pedido e links de pagamento.</AdminTitle>
@@ -35,6 +39,21 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
           {!status.configured && <p className="text-sm text-muted">Defina WPP_BASE_URL, WPP_SESSION e WPP_SECRET_KEY no .env.production do servidor (passo a passo no DEPLOY.md, seção WhatsApp) e reinicie o app.</p>}
           {status.error && <p className="alert alert-error mb-3 text-sm">{status.error}</p>}
           {status.connected && <p className="alert alert-ok mb-3 text-sm">WhatsApp conectado. Já pode enviar a mensagem de teste ao lado.</p>}
+          {status.connected && (
+            <div className="mb-3 rounded-lg border-2 border-ink/10 p-3 text-sm">
+              {connectedPhone && <p>Número conectado: <strong>{formatPhone(connectedPhone)}</strong></p>}
+              <p className="mt-1">
+                Botão de WhatsApp do site:{" "}
+                {sitePhone ? <strong>{formatPhone(sitePhone)}</strong> : <strong className="text-red-dark">desativado (nenhum número definido)</strong>}
+              </p>
+              {connectedPhone && connectedPhone === sitePhone && <p className="mt-1 text-xs text-muted">O botão do site já abre conversa com o número conectado.</p>}
+              {connectedPhone && connectedPhone !== sitePhone && can(user, "settings.manage") && (
+                <form action={wppUseNumberForSiteAction} className="mt-2">
+                  <button className="btn btn-sm btn-gold">Usar o número conectado no site</button>
+                </form>
+              )}
+            </div>
+          )}
           {/* Enquanto espera a leitura do QR, a tela consulta o servidor sozinha (a cada 3 s, por até 4 min) e troca para "conectado". */}
           {!status.connected && (status.qrcode || status.state === "QRCODE" || status.state === "INITIALIZING") && <AutoRefresh seconds={3} maxSeconds={240} />}
           {status.qrcode && !status.connected && (
