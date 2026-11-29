@@ -49,6 +49,10 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 docker compose --env-file .env.production -f docker-compose.prod.yml ps        # todos "running/healthy"
 ```
 
+> O primeiro build leva alguns minutos a mais: o `sharp` (que processa as fotos da galeria e dos produtos) é compilado
+> na própria máquina para funcionar também em VMs com CPU virtual antiga. Se o envio de fotos der erro mesmo assim,
+> veja os registros com `docker compose logs --tail 50 app` e confira o `client_max_body_size 30m;` do nginx (seção 3b).
+
 Na primeira vez as tabelas são criadas sozinhas. Depois crie o organizador inicial (usa `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`):
 
 ```sh
