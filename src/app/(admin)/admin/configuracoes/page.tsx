@@ -44,6 +44,9 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
             <T label="WhatsApp de atendimento (com DDD) — usado no botão flutuante do site" name="whatsapp_contact" v={formatPhone(s.whatsapp_contact)} />
             <T label="E-mail de contato" name="contact_email" v={s.contact_email} />
             <div className="field"><label>Texto padrão de retirada do abadá</label><textarea name="pickup_text" rows={3} className="input" defaultValue={s.pickup_text} /></div>
+            <h3 className="h-display pt-2 text-xl text-navy">Taxa de pagamento</h3>
+            <T label="Taxa do Mercado Pago repassada ao comprador (%)" name="pay_fee_percent" v={s.pay_fee_percent} />
+            <p className="-mt-2 text-xs text-muted">Somada ao total de toda compra pelo site e por link de pagamento, para você receber o valor cheio dos abadás: o comprador paga preço ÷ (1 − taxa). Use o percentual que o Mercado Pago cobra de você (ex.: 4,98). Digite 0 para não cobrar taxa. Vendas lançadas como pagas por fora e cortesias nunca têm taxa.</p>
             <h3 className="h-display pt-2 text-xl text-navy">LGPD</h3>
             <T label="Responsável/encarregado de dados" name="dpo_name" v={s.dpo_name} />
             <div className="field"><label>Como o titular fala com vocês</label><textarea name="privacy_contact" rows={2} className="input" defaultValue={s.privacy_contact} /></div>

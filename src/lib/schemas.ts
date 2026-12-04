@@ -78,13 +78,22 @@ export const profileSchema = z.object({
   marketing: z.string().optional(),
 });
 
-/** Dados do dono de um abadá (sacola e venda manual). */
-export const ownerSchema = z
+/** Nascimento opcional (venda manual da equipe): vazio é aceito; preenchido, precisa ser válido. */
+const birthOptional = z
+  .string()
+  .optional()
+  .default("")
+  .refine((v) => v.trim() === "" || parseBirthDate(v) !== null, "Data de nascimento inválida.");
+
+/** Dados do dono de um abadá. `birthRequired`: loja online (true) × venda manual da equipe (false). */
+function buildOwnerSchema(birthRequired: boolean) {
+  // Venda manual da equipe: sem CPF (campo nem existe no formulário). Loja online: CPF obrigatório.
+  return z
   .object({
     productId: z.string().min(1, "Produto inválido."),
     ownerName: fullName,
-    ownerCpf: cpf,
-    ownerBirthDate: birth,
+    ownerCpf: birthRequired ? cpf : z.string().optional().default(""),
+    ownerBirthDate: birthRequired ? birth : birthOptional,
     size: z.string().min(1, "Escolha o tamanho."),
     babyLook: z.string().optional(),
     guardianName: z.string().trim().max(100).optional().default(""),
@@ -99,6 +108,12 @@ export const ownerSchema = z
         ctx.addIssue({ code: "custom", path: ["guardianConfirm"], message: "O responsável legal precisa autorizar a compra e o uso dos dados." });
     }
   });
+}
+
+/** Sacola da loja: nascimento obrigatório. */
+export const ownerSchema = buildOwnerSchema(true);
+/** Venda lançada pela equipe: nascimento opcional. */
+export const manualOwnerSchema = buildOwnerSchema(false);
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email("E-mail inválido."),

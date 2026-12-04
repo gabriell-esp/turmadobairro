@@ -84,11 +84,12 @@ export type Permission =
   | "settings.manage"
   | "whatsapp.manage"
   | "gallery.manage"
+  | "orders.edit" // corrigir dados de um pedido (organizador: qualquer; vendedor: só os seus ainda não pagos)
   | "sponsors.manage" // patrocínios (valores): somente gestores
   | "audit.view"
   | "lgpd.manage";
 
-const SELLER_PERMS: Permission[] = ["orders.own", "sales.create", "sales.external", "delivery.mark", "buyers.lookup"];
+const SELLER_PERMS: Permission[] = ["orders.own", "orders.edit", "sales.create", "sales.external", "delivery.mark", "buyers.lookup"];
 
 export function can(user: { role: Role } | null | undefined, perm: Permission): boolean {
   if (!user) return false;

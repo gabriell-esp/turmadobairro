@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { requirePermission, can } from "@/lib/auth";
 import { getCurrentEvent } from "@/lib/event";
-import { isSalesOpen } from "@/lib/settings";
+import { getFeeBps, isSalesOpen } from "@/lib/settings";
 import { getProductsWithAvailability } from "@/lib/orders";
 import { AdminTitle, Empty } from "@/components/admin-ui";
 import { ManualSaleForm } from "@/components/manual-sale-form";
@@ -23,6 +23,7 @@ export default async function NovaVenda({ searchParams }: { searchParams: Promis
     );
   }
   const event = await getCurrentEvent();
+  const feeBps = await getFeeBps();
   const products = event ? (await getProductsWithAvailability(event.id)).filter((p) => !p.soldOut) : [];
   return (
     <>
@@ -31,6 +32,7 @@ export default async function NovaVenda({ searchParams }: { searchParams: Promis
         <ManualSaleForm
           organizer={can(user, "orders.all")}
           canExternal={can(user, "sales.external")}
+          feeBps={feeBps}
           initialMode={sp.modo === "externa" ? "EXTERNAL" : "LINK"}
           products={products.map((p) => ({ id: p.id, name: p.name, lotName: p.lotName, description: p.description, priceCents: p.priceCents, sizes: p.sizes, allowBabyLook: p.allowBabyLook, remaining: p.remaining, maxPerOrder: p.maxPerOrder, imageUrl: p.imageUrl, shirtColor: p.shirtColor, stripeColor: p.stripeColor }))}
         />

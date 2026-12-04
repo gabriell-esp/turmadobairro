@@ -34,6 +34,9 @@ export function encrypt(plain: string): string {
   return `v1:${Buffer.concat([iv, tag, ct]).toString("base64")}`;
 }
 
+/** CPF de um abadá: vazio quando o pedido foi lançado sem CPF (venda manual). */
+export const decryptCpf = (payload: string | null | undefined): string => (payload ? decrypt(payload) : "");
+
 export function decrypt(payload: string): string {
   if (!payload.startsWith("v1:")) throw new Error("Formato de dado criptografado desconhecido");
   const raw = Buffer.from(payload.slice(3), "base64");

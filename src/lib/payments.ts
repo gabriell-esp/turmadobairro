@@ -18,13 +18,20 @@ export async function ensureCheckoutUrl(orderId: string): Promise<string> {
 
   const result = await createCheckout({
     externalReference: order.id,
-    items: order.items.map((it) => ({
-      id: it.productId,
-      title: `${it.product.name} — ${it.size}${it.babyLook ? " Baby Look" : ""}`,
-      description: `Abadá ${order.event.name} (${orderCode(order.number)})`,
-      quantity: 1,
-      unitPriceCents: it.priceCents,
-    })),
+    items: [
+      // cortesias (preço 0) não vão para o Mercado Pago
+      ...order.items.filter((it) => it.priceCents > 0).map((it) => ({
+        id: it.productId,
+        title: `${it.product.name} — ${it.size}${it.babyLook ? " Baby Look" : ""}`,
+        description: `Abadá ${order.event.name} (${orderCode(order.number)})`,
+        quantity: 1,
+        unitPriceCents: it.priceCents,
+      })),
+      // taxa do Mercado Pago repassada ao comprador
+      ...(order.feeCents > 0
+        ? [{ id: "taxa-pagamento", title: "Taxa de pagamento (Mercado Pago)", description: `Pedido ${orderCode(order.number)}`, quantity: 1, unitPriceCents: order.feeCents }]
+        : []),
+    ],
     payer: order.buyerEmail ? { name: order.buyerName, email: order.buyerEmail } : undefined,
     expiresAt: order.expiresAt,
     backPath: `/pedido/${order.id}/obrigado`,

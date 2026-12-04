@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { can, requireStaff } from "@/lib/auth";
-import { decrypt } from "@/lib/crypto";
+import { decryptCpf } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
 import { appUrl } from "@/lib/request";
 import { brl, fmtBirth, fmtDateTime, orderCode } from "@/lib/format";
@@ -44,13 +44,14 @@ export default async function PedidoAdmin({ params, searchParams }: { params: Pr
   const revealCpf = full && sp.cpf === "1";
   if (revealCpf) await audit({ id: user.id, name: user.name }, "order.reveal_cpf", "Order", order.id);
 
+  const canEdit = can(user, "orders.edit") && (order.status === "PENDING" || (full && order.status === "PAID"));
   const canCancel = order.status === "PENDING" || (full && order.status === "PAID");
   const payUrl = order.mpInitPoint ? (order.mpInitPoint.startsWith("http") ? order.mpInitPoint : `${appUrl()}${order.mpInitPoint}`) : null;
   const shareText = payUrl ? shareLinkText(order, payUrl) : "";
 
   return (
     <>
-      <AdminTitle title={`Pedido ${orderCode(order.number)}`} action={<Link href="/admin/pedidos" className="btn btn-sm btn-white">← Pedidos</Link>}>
+      <AdminTitle title={`Pedido ${orderCode(order.number)}`} action={<div className="flex flex-wrap gap-2">{canEdit && <Link href={`/admin/pedidos/${order.id}/editar`} className="btn btn-sm btn-gold">✏️ Editar pedido</Link>}<Link href="/admin/pedidos" className="btn btn-sm btn-white">← Pedidos</Link></div>}>
         {order.event.name} · criado em {fmtDateTime(order.createdAt)} · {order.source === "SELLER" ? `venda manual${order.seller ? ` por ${order.seller.name}` : ""}` : "compra pelo site"}
       </AdminTitle>
 
@@ -105,14 +106,14 @@ export default async function PedidoAdmin({ params, searchParams }: { params: Pr
                 <thead><tr><th>Dono</th><th>CPF</th><th>Nasc.</th><th>Tam.</th><th>Valor</th><th>Entrega</th></tr></thead>
                 <tbody>
                   {order.items.map((i) => {
-                    const cpf = decrypt(i.ownerCpfEnc);
+                    const cpf = decryptCpf(i.ownerCpfEnc);
                     return (
                       <tr key={i.id}>
-                        <td><span className="font-bold">{i.ownerName}</span><br /><span className="text-xs text-muted">{i.product.name}{i.guardianName ? ` · resp.: ${i.guardianName}` : ""}{i.ownerNameKey === null ? " · homônimo liberado" : ""}</span></td>
-                        <td className="whitespace-nowrap">{revealCpf ? formatCpf(cpf) : maskCpf(cpf)}</td>
+                        <td><span className="font-bold">{i.ownerName}</span><br /><span className="text-xs text-muted">{i.product.name}{i.guardianName ? ` · resp.: ${i.guardianName}` : ""}{i.courtesy ? ` · cortesia de ${i.sponsorName ?? "patrocinador"}` : ""}{i.ownerNameKey === null ? " · homônimo liberado" : ""}</span></td>
+                        <td className="whitespace-nowrap">{cpf ? (revealCpf ? formatCpf(cpf) : maskCpf(cpf)) : "—"}</td>
                         <td className="whitespace-nowrap">{fmtBirth(i.ownerBirthDate)}</td>
                         <td>{i.size}{i.babyLook ? " · BL" : ""}</td>
-                        <td className="whitespace-nowrap font-bold">{brl(i.priceCents)}</td>
+                        <td className="whitespace-nowrap font-bold">{i.courtesy ? <span className="badge badge-green">Cortesia</span> : brl(i.priceCents)}</td>
                         <td>
                           {order.status === "PAID" ? (
                             <form action={markDeliveredAction}>
@@ -129,6 +130,12 @@ export default async function PedidoAdmin({ params, searchParams }: { params: Pr
                 </tbody>
               </table>
             </div>
+            {order.feeCents > 0 && (
+              <div className="mt-3 space-y-1 text-right text-sm text-muted">
+                <p>Abadás {brl(order.totalCents - order.feeCents)}</p>
+                <p>Taxa de pagamento ({(order.feeBps / 100).toFixed(2).replace(".", ",")}%) {brl(order.feeCents)}</p>
+              </div>
+            )}
             <p className="mt-3 text-right text-xl">Total <span className="h-display text-3xl text-red">{brl(order.totalCents)}</span></p>
           </Panel>
 

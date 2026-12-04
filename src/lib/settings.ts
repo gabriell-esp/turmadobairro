@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { db } from "./db";
+import { parseFeeBps } from "./fees";
 
 export const SETTING_DEFAULTS = {
   site_name: "Turma do Bairro",
@@ -10,6 +11,7 @@ export const SETTING_DEFAULTS = {
   pickup_text:
     "A retirada do abadá é feita pela organização antes do Kerb. Local, dias e horários serão avisados por WhatsApp e publicados aqui no site.",
   sales_open: "true", // "false" fecha a loja inteira
+  pay_fee_percent: "4,98", // taxa do Mercado Pago repassada ao comprador (% — 0 desliga)
   dpo_name: "Organização da Turma do Bairro",
   privacy_contact:
     "Pelo WhatsApp de atendimento ou pelo Instagram oficial @turmado_bairro (mensagem direta).",
@@ -32,4 +34,11 @@ export async function isSalesOpen(): Promise<boolean> {
 
 export async function setSetting(key: SettingKey, value: string) {
   await db.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
+}
+
+/** Taxa do Mercado Pago repassada ao comprador, em centésimos de % (498 = 4,98%). Valor inválido = padrão. */
+export async function getFeeBps(): Promise<number> {
+  const row = await db.setting.findUnique({ where: { key: "pay_fee_percent" } });
+  const raw = row && row.value !== "" ? row.value : SETTING_DEFAULTS.pay_fee_percent;
+  return parseFeeBps(raw) ?? parseFeeBps(SETTING_DEFAULTS.pay_fee_percent)!;
 }

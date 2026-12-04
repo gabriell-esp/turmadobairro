@@ -29,8 +29,8 @@ export default async function RelatoriosPage({ searchParams }: { searchParams: P
   }
 
   const sellers = await db.user.findMany({ where: { role: { in: ["SELLER", "ORGANIZER"] } }, select: { id: true, name: true } });
-  const bySeller = await db.order.groupBy({ by: ["sellerId"], where: { eventId: event?.id, status: "PAID", source: "SELLER" }, _sum: { totalCents: true }, _count: true });
-  const online = await db.order.aggregate({ where: { eventId: event?.id, status: "PAID", source: "ONLINE" }, _sum: { totalCents: true }, _count: true });
+  const bySeller = await db.order.groupBy({ by: ["sellerId"], where: { eventId: event?.id, status: "PAID", source: "SELLER" }, _sum: { totalCents: true, feeCents: true }, _count: true });
+  const online = await db.order.aggregate({ where: { eventId: event?.id, status: "PAID", source: "ONLINE" }, _sum: { totalCents: true, feeCents: true }, _count: true });
 
   const totalBaby = items.filter((i) => i.babyLook).length;
   return (
@@ -45,8 +45,8 @@ export default async function RelatoriosPage({ searchParams }: { searchParams: P
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Kpi label="Abadás" value={String(items.length)} />
         <Kpi label="Baby Look" value={String(totalBaby)} />
-        <Kpi label="Vendas no site" value={brl(online._sum.totalCents ?? 0)} sub={`${online._count} pedidos`} tone="green" />
-        <Kpi label="Vendas manuais" value={brl(bySeller.reduce((s, r) => s + (r._sum.totalCents ?? 0), 0))} sub={`${bySeller.reduce((s, r) => s + r._count, 0)} pedidos`} tone="gold" />
+        <Kpi label="Vendas no site" value={brl((online._sum.totalCents ?? 0) - (online._sum.feeCents ?? 0))} sub={`${online._count} pedidos`} tone="green" />
+        <Kpi label="Vendas manuais" value={brl(bySeller.reduce((s, r) => s + (r._sum.totalCents ?? 0) - (r._sum.feeCents ?? 0), 0))} sub={`${bySeller.reduce((s, r) => s + r._count, 0)} pedidos`} tone="gold" />
       </div>
 
       <Panel title="Grade de produção (para a confecção)" className="mb-6">
@@ -71,7 +71,7 @@ export default async function RelatoriosPage({ searchParams }: { searchParams: P
       <Panel title="Vendas manuais por vendedor">
         {bySeller.length === 0 ? <Empty>Nenhuma venda manual paga.</Empty> : (
           <table className="table"><thead><tr><th>Vendedor</th><th>Pedidos pagos</th><th>Valor</th></tr></thead>
-            <tbody>{bySeller.map((r) => <tr key={r.sellerId ?? "none"}><td className="font-bold">{sellers.find((s) => s.id === r.sellerId)?.name ?? "—"}</td><td>{r._count}</td><td>{brl(r._sum.totalCents ?? 0)}</td></tr>)}</tbody></table>
+            <tbody>{bySeller.map((r) => <tr key={r.sellerId ?? "none"}><td className="font-bold">{sellers.find((s) => s.id === r.sellerId)?.name ?? "—"}</td><td>{r._count}</td><td>{brl((r._sum.totalCents ?? 0) - (r._sum.feeCents ?? 0))}</td></tr>)}</tbody></table>
         )}
       </Panel>
     </>

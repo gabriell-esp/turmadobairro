@@ -22,9 +22,10 @@ export function formatCpf(input: string): string {
     .replace(/\.(\d{3})(\d)/, ".$1-$2");
 }
 
-/** 123.456.789-09 → ***.456.789-** (LGPD: exibe o mínimo necessário) */
-export function maskCpf(input: string): string {
-  const d = onlyDigits(input);
+/** 123.456.789-09 → ***.456.789-** (LGPD: exibe o mínimo necessário). Sem CPF (venda manual): "—". */
+export function maskCpf(input: string | null | undefined): string {
+  const d = onlyDigits(input ?? "");
+  if (!d) return "—";
   if (d.length !== 11) return "***.***.***-**";
   return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
 }

@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { bpsToPercentText, parseFeeBps } from "@/lib/fees";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -216,6 +217,11 @@ export async function saveSettingsAction(formData: FormData) {
   for (const k of keys) {
     let v = String(formData.get(k) ?? "").trim().slice(0, 1500);
     if (k === "whatsapp_contact") { const n = v ? normalizePhone(v) : ""; if (n === null) go("/admin/configuracoes", "err", "WhatsApp de atendimento inválido."); v = n ?? ""; }
+    if (k === "pay_fee_percent") {
+      const bps = parseFeeBps(v);
+      if (bps === null) go("/admin/configuracoes", "err", "Taxa de pagamento inválida. Use um percentual de 0 a 30, ex.: 4,98.");
+      v = bpsToPercentText(bps!);
+    }
     if (k === "instagram_url" && v && !/^https:\/\/(www\.)?instagram\.com\//i.test(v)) go("/admin/configuracoes", "err", "Link do Instagram inválido.");
     await setSetting(k, v);
   }

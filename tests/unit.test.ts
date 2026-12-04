@@ -8,6 +8,9 @@ import { excludedPaymentTypes, parsePayMethods, verifyWebhookSignature } from "@
 import { parseWppNumber } from "@/lib/wpp";
 import { LOGO_PLACEMENTS, centsToInput, deltaPct, placementLabel, summarize } from "@/lib/sponsors";
 import { csvCell } from "@/lib/csv";
+import { bpsToPercentText, feeForSubtotal, parseFeeBps } from "@/lib/fees";
+import { tallyShirts, type ShirtItem } from "@/lib/shirts";
+import { buildShirtsPdf } from "@/lib/shirts-pdf";
 import { findInternalDuplicates } from "@/lib/orders";
 import { safeNext } from "@/lib/auth-pure";
 
@@ -249,5 +252,54 @@ describe("preço digitado", () => {
     expect(parsePriceCents("abc")).toBeNull();
     expect(parsePriceCents("12,345")).toBeNull();
     expect(parsePriceCents("-5")).toBeNull();
+  });
+});
+
+describe("taxa repassada ao comprador", () => {
+  it("lê o percentual digitado", () => {
+    expect(parseFeeBps("4,98")).toBe(498);
+    expect(parseFeeBps("4.98%")).toBe(498);
+    expect(parseFeeBps("0")).toBe(0);
+    expect(parseFeeBps("30")).toBe(3000);
+    expect(parseFeeBps("31")).toBeNull();
+    expect(parseFeeBps("abc")).toBeNull();
+    expect(parseFeeBps("")).toBeNull();
+    expect(parseFeeBps("-1")).toBeNull();
+    expect(bpsToPercentText(498)).toBe("4,98");
+  });
+  it("o comprador paga preço ÷ (1 − taxa): depois do desconto do Mercado Pago sobra o preço cheio", () => {
+    const fee = feeForSubtotal(12000, 498);
+    const total = 12000 + fee;
+    expect(total).toBe(12629); // R$ 126,29
+    expect(total - Math.round((total * 498) / 10000)).toBeGreaterThanOrEqual(12000 - 1);
+    expect(feeForSubtotal(12000, 0)).toBe(0);
+    expect(feeForSubtotal(0, 498)).toBe(0);
+  });
+});
+
+describe("contagem de camisas", () => {
+  const it0 = (p: Partial<ShirtItem>): ShirtItem => ({ productId: "a", productName: "Abadá", size: "M", babyLook: false, courtesy: false, orderStatus: "PAID", ...p });
+  it("soma pagos + cortesias como 'a pedir' e separa os pendentes", () => {
+    const r = tallyShirts([
+      it0({}), it0({}), it0({ size: "G" }),
+      it0({ babyLook: true, size: "P" }),
+      it0({ courtesy: true }), it0({ courtesy: true, size: "G" }),
+      it0({ orderStatus: "PENDING" }), it0({ orderStatus: "PENDING", size: "PP" }),
+    ]);
+    expect(r.total).toMatchObject({ paid: 4, courtesy: 2, pending: 2, toOrder: 6 });
+    const p = r.products[0];
+    expect(p.sizes).toEqual(["PP", "P", "M", "G"]);
+    expect(p.normal.M).toMatchObject({ paid: 2, courtesy: 1, pending: 1, toOrder: 3 });
+    expect(p.baby.P.toOrder).toBe(1);
+    expect(p.normal.PP.toOrder).toBe(0);
+    expect(p.total.toOrder).toBe(6);
+  });
+  it("sem abadás devolve tudo zerado e o PDF é gerado", async () => {
+    const r = tallyShirts([]);
+    expect(r.total.toOrder).toBe(0);
+    const pdf = await buildShirtsPdf({ eventName: "Teste", tally: r, generatedAt: "01/01/2027 10:00" });
+    expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
+    const filled = await buildShirtsPdf({ eventName: "Kerbfest Ipira 2027", tally: tallyShirts([it0({}), it0({ courtesy: true, babyLook: true, size: "GG" })]), generatedAt: "01/01/2027 10:00" });
+    expect(filled.length).toBeGreaterThan(1500);
   });
 });

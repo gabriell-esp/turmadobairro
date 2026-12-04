@@ -17,7 +17,7 @@ export type CartLine = {
   minor: boolean;
 };
 
-export function CartView({ lines, totalLabel, holdMinutes, phone }: { lines: CartLine[]; totalLabel: string; holdMinutes: number; phone: string }) {
+export function CartView({ lines, subtotalLabel, feeLabel, feePercentLabel, totalLabel, holdMinutes, phone }: { lines: CartLine[]; subtotalLabel: string; feeLabel: string | null; feePercentLabel: string; totalLabel: string; holdMinutes: number; phone: string }) {
   const [state, action] = useActionState(checkoutAction, null);
 
   return (
@@ -70,7 +70,10 @@ export function CartView({ lines, totalLabel, holdMinutes, phone }: { lines: Car
         <form action={action} className="card space-y-4 p-5 sm:p-6">
           <h2 className="h-display text-3xl text-navy">Resumo</h2>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between"><dt>{lines.length} {lines.length === 1 ? "abadá" : "abadás"}</dt><dd className="font-bold">{totalLabel}</dd></div>
+            <div className="flex justify-between"><dt>{lines.length} {lines.length === 1 ? "abadá" : "abadás"}</dt><dd className="font-bold">{subtotalLabel}</dd></div>
+            {feeLabel && (
+              <div className="flex justify-between"><dt>Taxa de pagamento ({feePercentLabel}%)<span className="block text-xs text-muted">cobrada pelo Mercado Pago</span></dt><dd className="font-bold">{feeLabel}</dd></div>
+            )}
             <div className="flex justify-between border-t-2 border-ink/10 pt-2 text-lg"><dt className="font-extrabold">Total</dt><dd className="h-display text-3xl text-red">{totalLabel}</dd></div>
           </dl>
 

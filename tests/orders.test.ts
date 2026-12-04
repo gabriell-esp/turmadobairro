@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { OrderError, createExternalPaidOrder, createOrder, expireStaleOrders, markOrderPaid, releaseOrder, type ItemInput } from "@/lib/orders";
 import { rateLimit } from "@/lib/rate-limit";
+import { updateOrder, type OrderEditItem } from "@/lib/order-edit";
 
 const CPFS = ["52998224725", "11144477735", "39053344705", "15350946056", "86288366757", "71428793860", "03904893640", "45317828791", "62648716506", "10683693506", "27613957330", "91375526704"];
 let eventId = "", productId = "";
@@ -19,6 +20,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.orderItem.deleteMany(); await db.paymentEvent.deleteMany(); await db.order.deleteMany();
   await db.product.deleteMany(); await db.event.deleteMany(); await db.rateLimit.deleteMany(); await db.setting.deleteMany();
+  await db.setting.create({ data: { key: "pay_fee_percent", value: "0" } }); // taxa desligada, salvo nos testes de taxa
   const ev = await db.event.create({ data: { slug: "t", name: "Teste", year: 2027, startsAt: new Date(Date.now() + 1e9), endsAt: new Date(Date.now() + 2e9) } });
   eventId = ev.id;
   productId = (await db.product.create({ data: { eventId, slug: "p", name: "Abadá", priceCents: 10000, stock: 3, sizes: ["P", "M", "G"], allowBabyLook: true } })).id;
@@ -229,5 +231,166 @@ describe("venda lançada por fora", () => {
     await expect(ext([item(0)])).rejects.toThrow(/congeladas/);
     const o = await ext([item(0)], { bypassFreeze: true });
     expect(o.status).toBe("PAID");
+  });
+});
+
+describe("data de nascimento opcional (venda manual)", () => {
+  it("aceita pedido manual sem nascimento", async () => {
+    const o = await createOrder({ eventId, buyer: { name: "Pessoa Numeroa" }, source: "SELLER", items: [item(0, { ownerBirthDate: null })] });
+    const [row] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    expect(row.ownerBirthDate).toBeNull();
+  });
+});
+
+describe("edição de pedido", () => {
+  const same = (o: { id: string; ownerName: string; size: string; babyLook: boolean; guardianName: string | null; ownerBirthDate: Date | null }, extra: Partial<OrderEditItem> = {}): OrderEditItem => ({
+    id: o.id, ownerName: o.ownerName, ownerCpf: "", ownerBirthDate: o.ownerBirthDate, size: o.size, babyLook: o.babyLook, guardianName: o.guardianName, ...extra,
+  });
+  const input = (items: OrderEditItem[], extra: object = {}) => ({ buyerName: "Comprador Teste", buyerPhone: "(49) 99999-1234", buyerEmail: "", reason: "Correção de teste", items, ...extra });
+  const manualOrder = (items: ItemInput[]) => createOrder({ eventId, buyer: { name: "Referencia" }, source: "SELLER", items, allowPriceOverride: true, priceReason: "teste" });
+
+  it("corrige nome, tamanho e CPF, registra nas observações e mantém o resto", async () => {
+    const o = await make([item(0)]);
+    const [it0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    const res = await updateOrder(o.id, input([same(it0, { ownerName: "Nome Corrigido Silva", size: "G", ownerCpf: "111.444.777-35" })], { buyerName: o.buyerName, buyerPhone: o.buyerPhone }), { actorName: "Teste" });
+    expect(res.changes.join(" ")).toMatch(/nome/);
+    const [after] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    expect(after.ownerName).toBe("Nome Corrigido Silva");
+    expect(after.size).toBe("G");
+    expect(after.ownerCpfHash).not.toBe(it0.ownerCpfHash);
+    const fresh = await db.order.findUniqueOrThrow({ where: { id: o.id } });
+    expect(fresh.notes).toMatch(/Pedido editado por Teste/);
+    expect(fresh.notes).not.toContain("11144477735");
+  });
+
+  it("sem mudança devolve lista vazia e não exige motivo", async () => {
+    const o = await make([item(0)]);
+    const [it0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    const res = await updateOrder(o.id, input([same(it0)], { buyerName: o.buyerName, buyerPhone: o.buyerPhone, reason: "" }), { actorName: "T" });
+    expect(res.changes).toEqual([]);
+  });
+
+  it("exige motivo quando algo muda", async () => {
+    const o = await make([item(0)]);
+    const [it0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    await expect(updateOrder(o.id, input([same(it0, { size: "P" })], { buyerName: o.buyerName, buyerPhone: o.buyerPhone, reason: "" }), { actorName: "T" })).rejects.toThrow(/motivo/i);
+  });
+
+  it("recusa CPF/nome que já pertencem a outro pedido, mas aceita manter o próprio", async () => {
+    const a = await make([item(0)]);
+    const b = await make([item(1)]);
+    const [bi] = await db.orderItem.findMany({ where: { orderId: b.id } });
+    await expect(updateOrder(b.id, input([same(bi, { ownerCpf: CPFS[0] })], { buyerName: b.buyerName, buyerPhone: b.buyerPhone }), { actorName: "T" })).rejects.toMatchObject({ details: [{ field: "cpf" }] });
+    const [ai] = await db.orderItem.findMany({ where: { orderId: a.id } });
+    await expect(updateOrder(b.id, input([same(bi, { ownerName: ai.ownerName })], { buyerName: b.buyerName, buyerPhone: b.buyerPhone }), { actorName: "T" })).rejects.toMatchObject({ details: [{ field: "name" }] });
+    await expect(updateOrder(a.id, input([same(ai, { ownerCpf: CPFS[0], size: "P" })], { buyerName: a.buyerName, buyerPhone: a.buyerPhone }), { actorName: "T" })).resolves.toBeTruthy();
+  });
+
+  it("valida tamanho, baby look e responsável de menor", async () => {
+    const o = await make([item(0)]);
+    const [i0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    const base = { buyerName: o.buyerName, buyerPhone: o.buyerPhone };
+    await expect(updateOrder(o.id, input([same(i0, { size: "XG" })], base), { actorName: "T" })).rejects.toMatchObject({ details: [{ field: "size" }] });
+    const minor = new Date(Date.now() - 10 * 365 * 86400_000);
+    await expect(updateOrder(o.id, input([same(i0, { ownerBirthDate: minor })], base), { actorName: "T" })).rejects.toMatchObject({ details: [{ field: "guardian" }] });
+  });
+
+  it("compra pelo site exige nascimento e não aceita mudar preço", async () => {
+    const o = await make([item(0)]);
+    const [i0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    const base = { buyerName: o.buyerName, buyerPhone: o.buyerPhone };
+    await expect(updateOrder(o.id, input([same(i0, { ownerBirthDate: null })], base), { actorName: "T" })).rejects.toMatchObject({ details: [{ field: "birth" }] });
+    await expect(updateOrder(o.id, input([same(i0, { priceCents: 5000 })], base), { actorName: "T" })).rejects.toMatchObject({ details: [{ field: "price" }] });
+  });
+
+  it("venda manual: mudar preço recalcula o total e descarta o link do pedido pendente", async () => {
+    const o = await manualOrder([item(0, { ownerBirthDate: null })]);
+    await db.order.update({ where: { id: o.id }, data: { mpInitPoint: "https://www.mercadopago.com.br/x", mpPreferenceId: "pref" } });
+    const [i0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    const res = await updateOrder(o.id, input([same(i0, { priceCents: 8000 })], { buyerName: o.buyerName, buyerPhone: "" }), { actorName: "T" });
+    expect(res.linkReset).toBe(true);
+    const fresh = await db.order.findUniqueOrThrow({ where: { id: o.id } });
+    expect(fresh.totalCents).toBe(8000);
+    expect(fresh.mpInitPoint).toBeNull();
+  });
+
+  it("pedido cancelado não pode ser editado", async () => {
+    const o = await make([item(0)]);
+    const [i0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    await releaseOrder(o.id, "CANCELLED", "x");
+    await expect(updateOrder(o.id, input([same(i0, { size: "P" })], { buyerName: o.buyerName, buyerPhone: o.buyerPhone }), { actorName: "T" })).rejects.toThrow(/pendentes ou pagos/);
+  });
+});
+
+describe("taxa do Mercado Pago repassada ao comprador", () => {
+  const setFee = (v: string) => db.setting.upsert({ where: { key: "pay_fee_percent" }, update: { value: v }, create: { key: "pay_fee_percent", value: v } });
+
+  it("soma a taxa ao total (preço ÷ (1 − taxa)) e guarda o percentual no pedido", async () => {
+    await setFee("4,98");
+    const o = await make([item(0), item(1)]); // 2 × R$ 100,00
+    expect(o.feeBps).toBe(498);
+    expect(o.totalCents).toBe(Math.ceil(20000 / (1 - 0.0498)));
+    expect(o.feeCents).toBe(o.totalCents - 20000);
+    expect(o.feeCents).toBeGreaterThan(1000);
+  });
+
+  it("sem taxa configurada (0) o total é só o preço", async () => {
+    const o = await make([item(0)]);
+    expect(o.feeCents).toBe(0);
+    expect(o.totalCents).toBe(10000);
+  });
+
+  it("venda lançada como paga por fora não tem taxa", async () => {
+    await setFee("4,98");
+    const o = await createExternalPaidOrder({ eventId, buyer: { name: "Pessoa Numeroa" }, source: "SELLER", items: [item(0)], externalMethod: "CASH", recordedBy: "T" });
+    expect(o.feeCents).toBe(0);
+    expect(o.totalCents).toBe(10000);
+  });
+
+  it("editar o preço recalcula a taxa com o mesmo percentual", async () => {
+    await setFee("5");
+    const o = await createOrder({ eventId, buyer: { name: "Ref" }, source: "SELLER", items: [item(0, { ownerBirthDate: null })], allowPriceOverride: true });
+    const [i0] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    await updateOrder(o.id, { buyerName: o.buyerName, buyerPhone: null, buyerEmail: null, reason: "novo valor", items: [{ id: i0.id, ownerName: i0.ownerName, ownerCpf: "", ownerBirthDate: null, size: i0.size, babyLook: false, guardianName: null, priceCents: 8000 }] }, { actorName: "T" });
+    const fresh = await db.order.findUniqueOrThrow({ where: { id: o.id } });
+    expect(fresh.totalCents).toBe(Math.ceil(8000 / 0.95));
+    expect(fresh.feeCents).toBe(fresh.totalCents - 8000);
+  });
+});
+
+describe("cortesia de patrocinador e venda sem CPF", () => {
+  const manual = (items: ItemInput[], extra: object = {}) => createOrder({ eventId, buyer: { name: "Ref" }, source: "SELLER", items, allowCourtesy: true, allowPriceOverride: true, ...extra });
+
+  it("cortesia vale R$ 0, exige o patrocinador e não entra no total nem na taxa", async () => {
+    await db.setting.update({ where: { key: "pay_fee_percent" }, data: { value: "5" } });
+    const o = await manual([item(0, { ownerCpf: null, courtesy: true, sponsorName: "Mercado Central" }), item(1, { ownerCpf: null })]);
+    const rows = await db.orderItem.findMany({ where: { orderId: o.id }, orderBy: { createdAt: "asc" } });
+    expect(rows[0]).toMatchObject({ courtesy: true, priceCents: 0, sponsorName: "Mercado Central" });
+    expect(rows[1].priceCents).toBe(10000);
+    expect(o.totalCents).toBe(Math.ceil(10000 / 0.95)); // taxa só sobre o abadá cobrado
+    await expect(manual([item(2, { ownerCpf: null, courtesy: true })])).rejects.toMatchObject({ details: [{ field: "courtesy" }] });
+  });
+
+  it("cortesia não é aceita fora da venda manual", async () => {
+    await expect(make([item(0, { courtesy: true, sponsorName: "X Patrocinio" })])).rejects.toMatchObject({ details: [{ field: "courtesy" }] });
+  });
+
+  it("pedido só de cortesias, lançado como pago, fica com total 0", async () => {
+    const o = await createExternalPaidOrder({ eventId, buyer: { name: "Ref" }, source: "SELLER", items: [item(0, { ownerCpf: null, courtesy: true, sponsorName: "Padaria Sol" })], externalMethod: "COURTESY", recordedBy: "T", allowCourtesy: true });
+    expect(o.status).toBe("PAID");
+    expect(o.totalCents).toBe(0);
+  });
+
+  it("venda manual aceita abadá sem CPF; a loja online continua exigindo", async () => {
+    const o = await manual([item(0, { ownerCpf: null })]);
+    const [row] = await db.orderItem.findMany({ where: { orderId: o.id } });
+    expect(row.ownerCpfEnc).toBeNull();
+    expect(row.ownerCpfHash).toBeNull();
+    await expect(make([item(1, { ownerCpf: null })])).rejects.toMatchObject({ details: [{ field: "cpf" }] });
+  });
+
+  it("vários abadás sem CPF não colidem entre si; o nome continua único", async () => {
+    await expect(manual([item(0, { ownerCpf: null }), item(1, { ownerCpf: null })])).resolves.toBeTruthy();
+    await expect(manual([item(2, { ownerCpf: null, ownerName: "Pessoa Numeroa" })])).rejects.toMatchObject({ details: [{ field: "name" }] });
   });
 });

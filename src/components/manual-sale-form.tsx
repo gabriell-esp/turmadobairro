@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { createManualSaleAction } from "@/app/actions/admin-sales";
 import { ageOn, parseBirthDate, parsePriceCents, BABY_LOOK_SIZES } from "@/lib/validators";
-import { FormMessage, SubmitButton, applyMask } from "./client";
+import { FormMessage, SubmitButton } from "./client";
+import { bpsToPercentText, feeForSubtotal } from "@/lib/fees";
 import { ShirtArt } from "./shirt-art";
 
 export type SaleProduct = {
@@ -27,13 +28,14 @@ type Line = {
   price: string; // "" = preço de tabela
   editPrice: boolean;
   ownerName: string;
-  ownerCpf: string;
   ownerBirthDate: string;
   size: string;
   babyLook: boolean;
   guardianName: string;
   guardianConfirm: boolean;
   allowDup: boolean;
+  courtesy: boolean; // abadá de patrocinador: sem cobrança
+  sponsor: string;
 };
 
 const MAX_LINES = 20;
@@ -46,7 +48,7 @@ const EXTERNAL_OPTIONS = [
   { v: "OTHER", t: "Outro meio", d: "Descreva na observação" },
 ] as const;
 
-export function ManualSaleForm({ products, organizer, canExternal, initialMode }: { products: SaleProduct[]; organizer: boolean; canExternal: boolean; initialMode?: "LINK" | "EXTERNAL" }) {
+export function ManualSaleForm({ products, organizer, canExternal, initialMode, feeBps }: { products: SaleProduct[]; organizer: boolean; canExternal: boolean; initialMode?: "LINK" | "EXTERNAL"; feeBps: number }) {
   const [state, action] = useActionState(createManualSaleAction, null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [lines, setLines] = useState<Line[]>([]);
@@ -65,13 +67,18 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
   const steps = ["Escolher abadás", "Dados dos donos", isExt ? "Pagamento recebido" : "Pagamento"];
 
   const productOf = (id: string) => products.find((p) => p.id === id)!;
-  const effectiveCents = (l: Line) => parsePriceCents(l.price) ?? productOf(l.productId).priceCents;
+  const effectiveCents = (l: Line) => (l.courtesy ? 0 : (parsePriceCents(l.price) ?? productOf(l.productId).priceCents));
   const priceChanged = (l: Line) => {
+    if (l.courtesy) return false;
     const c = parsePriceCents(l.price);
     return c !== null && c !== productOf(l.productId).priceCents;
   };
   const anyChanged = lines.some(priceChanged);
-  const total = lines.reduce((s, l) => s + effectiveCents(l), 0);
+  const subtotal = lines.reduce((s, l) => s + effectiveCents(l), 0);
+  const allCourtesy = lines.length > 0 && lines.every((l) => l.courtesy);
+  // taxa do Mercado Pago repassada ao comprador: só quando há link de pagamento (não em venda já paga por fora)
+  const feeCents = isExt || allCourtesy ? 0 : feeForSubtotal(subtotal, feeBps);
+  const total = subtotal + feeCents;
   const countOf = (pid: string) => lines.filter((l) => l.productId === pid).length;
   const limitOf = (p: SaleProduct) => Math.min(p.maxPerOrder, p.remaining ?? Infinity);
 
@@ -91,7 +98,7 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
     if (lines.length >= MAX_LINES || countOf(p.id) >= limitOf(p)) return;
     setLines((ls) => [
       ...ls,
-      { key: nextKey, productId: p.id, price: "", editPrice: false, ownerName: "", ownerCpf: "", ownerBirthDate: "", size: "", babyLook: false, guardianName: "", guardianConfirm: false, allowDup: false },
+      { key: nextKey, productId: p.id, price: "", editPrice: false, ownerName: "", ownerBirthDate: "", size: "", babyLook: false, guardianName: "", guardianConfirm: false, allowDup: false, courtesy: false, sponsor: "" },
     ]);
     setNextKey((k) => k + 1);
     setStepError("");
@@ -106,22 +113,19 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
   // ───── validação de cada passo (no navegador; o servidor valida tudo de novo) ─────
   const lineProblems = useMemo(() => {
     const out: Record<number, Record<string, string>> = {};
-    const seenCpf = new Map<string, number>();
-    lines.forEach((l, idx) => {
+    lines.forEach((l) => {
       const p: Record<string, string> = {};
-      const digits = l.ownerCpf.replace(/\D/g, "");
       if (l.ownerName.trim().split(/\s+/).filter(Boolean).length < 2) p.ownerName = "Informe nome e sobrenome.";
-      if (digits.length !== 11) p.ownerCpf = "Informe o CPF completo (11 números).";
-      else if (seenCpf.has(digits)) p.ownerCpf = `Este CPF já está no abadá ${seenCpf.get(digits)! + 1} desta venda.`;
-      else seenCpf.set(digits, idx);
+      if (l.courtesy && l.sponsor.trim().length < 2) p.sponsor = "Informe o nome do patrocinador desta cortesia.";
       const birth = parseBirthDate(l.ownerBirthDate);
-      if (!birth) p.ownerBirthDate = "Informe uma data de nascimento válida.";
+      if (l.ownerBirthDate.trim() && !birth) p.ownerBirthDate = "Data de nascimento inválida.";
       if (!l.size) p.size = "Escolha o tamanho.";
       if (birth && ageOn(birth) < 18) {
         if (l.guardianName.trim().split(/\s+/).filter(Boolean).length < 2) p.guardianName = "Menor de 18 anos: informe o nome completo do responsável.";
         if (!l.guardianConfirm) p.guardianConfirm = "O responsável precisa autorizar a compra e o uso dos dados.";
       }
-      if (l.price.trim() !== "" && parsePriceCents(l.price) === null) p.price = "Preço inválido. Ex.: 120,00";
+      if (l.courtesy) { /* sem preço */ }
+      else if (l.price.trim() !== "" && parsePriceCents(l.price) === null) p.price = "Preço inválido. Ex.: 120,00";
       else if (l.price.trim() !== "" && (parsePriceCents(l.price)! < 100)) p.price = "O preço mínimo é R$ 1,00.";
       out[l.key] = p;
     });
@@ -147,11 +151,11 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
       action={action}
       noValidate
       onSubmit={(ev) => {
-        if (lines.length === 0 || reasonMissing || (isExt && !extMethod)) {
+        if (lines.length === 0 || reasonMissing || (isExt && !allCourtesy && !extMethod)) {
           ev.preventDefault();
           setShowErrors(true);
           setTriedSubmit(true);
-          setStepError(lines.length === 0 ? "Adicione ao menos um abadá." : isExt && !extMethod ? "Escolha como a venda foi paga." : "Informe o motivo da alteração de preço.");
+          setStepError(lines.length === 0 ? "Adicione ao menos um abadá." : isExt && !allCourtesy && !extMethod ? "Escolha como a venda foi paga." : "Informe o motivo da alteração de preço.");
         }
       }}
       className="space-y-6"
@@ -265,7 +269,7 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="font-extrabold">Abadá {idx + 1} · {p.name}</p>
-                            {l.editPrice ? null : (
+                            {l.courtesy ? <p className="text-sm"><span className="badge badge-green">Cortesia</span> <span className="text-muted">sem cobrança</span></p> : l.editPrice ? null : (
                               <p className="text-sm">
                                 {changed && <span className="mr-1 text-muted line-through">{brl(p.priceCents)}</span>}
                                 <strong className={changed ? "text-[#a35f00]" : ""}>{brl(effectiveCents(l))}</strong>
@@ -275,7 +279,7 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
                           </div>
                           <button type="button" className="text-sm font-bold text-red-dark underline" aria-label={`Remover abadá ${idx + 1}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>Remover</button>
                         </div>
-                        {l.editPrice ? (
+                        {l.courtesy ? null : l.editPrice ? (
                           <div className="rounded-lg bg-cream p-2.5">
                             <label className="label" htmlFor={`pr-${l.key}`}>Preço deste abadá (R$)</label>
                             <div className="flex items-center gap-2">
@@ -302,6 +306,9 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
                     );
                   })}
                 </ul>
+              )}
+              {feeCents > 0 && (
+                <div className="flex justify-between text-sm"><span>Taxa de pagamento ({bpsToPercentText(feeBps)}%)</span><span className="font-bold">{brl(feeCents)}</span></div>
               )}
               <div className="flex items-end justify-between border-t-2 border-ink/10 pt-3">
                 <span className="font-extrabold">Total</span>
@@ -330,10 +337,10 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
           return (
             <section key={k} className={`card-flat space-y-4 p-5 ${Object.keys(e).some((x) => x.startsWith(`i${k}_`)) ? "!border-2 !border-red" : ""}`}>
               <input type="hidden" name={`i${k}_productId`} value={l.productId} />
-              <input type="hidden" name={`i${k}_price`} value={l.price} />
+              <input type="hidden" name={`i${k}_price`} value={l.courtesy ? "" : l.price} />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="h-display text-2xl text-navy">Abadá {idx + 1} <span className="text-base text-muted">· {p.name}</span></h3>
-                <span className="font-extrabold text-red">{brl(effectiveCents(l))}{priceChanged(l) && <span className="badge badge-yellow ml-2">preço alterado</span>}</span>
+                <span className="font-extrabold text-red">{l.courtesy ? "Cortesia" : brl(effectiveCents(l))}{priceChanged(l) && <span className="badge badge-yellow ml-2">preço alterado</span>}</span>
               </div>
               {err("productId") && <p className="error-text">{err("productId")}</p>}
               {err("price") && <p className="error-text">{err("price")}</p>}
@@ -342,10 +349,7 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
                 <Field id={`n${k}`} label="Nome completo do dono" error={err("ownerName")}>
                   <input id={`n${k}`} name={`i${k}_ownerName`} className="input" autoComplete="off" value={l.ownerName} onChange={(ev) => update(k, { ownerName: ev.target.value })} aria-invalid={!!err("ownerName") || undefined} />
                 </Field>
-                <Field id={`c${k}`} label="CPF do dono" error={err("ownerCpf")}>
-                  <input id={`c${k}`} name={`i${k}_ownerCpf`} className="input" inputMode="numeric" placeholder="000.000.000-00" autoComplete="off" value={l.ownerCpf} onChange={(ev) => update(k, { ownerCpf: applyMask("cpf", ev.target.value) })} aria-invalid={!!err("ownerCpf") || undefined} />
-                </Field>
-                <Field id={`b${k}`} label="Data de nascimento" error={err("ownerBirthDate")}>
+                <Field id={`b${k}`} label="Data de nascimento (opcional)" error={err("ownerBirthDate")}>
                   <input id={`b${k}`} name={`i${k}_ownerBirthDate`} type="date" className="input" value={l.ownerBirthDate} onChange={(ev) => update(k, { ownerBirthDate: ev.target.value })} aria-invalid={!!err("ownerBirthDate") || undefined} />
                 </Field>
                 <div>
@@ -376,6 +380,21 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
               </div>
               {err("babyLook") && <p className="error-text">{err("babyLook")}</p>}
 
+              <div className={`rounded-lg border-2 p-3 ${l.courtesy ? "border-[#1c8b3c] bg-[#e7f6ea]" : "border-ink/15 bg-white"}`}>
+                <label className="flex items-center gap-2 font-bold">
+                  <input type="checkbox" name={`i${k}_courtesy`} checked={l.courtesy} onChange={(ev) => update(k, { courtesy: ev.target.checked, price: "", editPrice: false })} className="h-5 w-5 accent-red" />
+                  Cortesia de patrocinador (sem cobrança)
+                </label>
+                {l.courtesy && (
+                  <div className="mt-2">
+                    <Field id={`sp${k}`} label="Nome do patrocinador" error={err("sponsor")}>
+                      <input id={`sp${k}`} name={`i${k}_sponsor`} className="input" maxLength={120} autoComplete="off" placeholder="Ex.: Mercado Central" value={l.sponsor} onChange={(ev) => update(k, { sponsor: ev.target.value })} aria-invalid={!!err("sponsor") || undefined} />
+                    </Field>
+                    <p className="mt-1 text-xs text-muted">Não entra no valor nem no faturamento, mas conta na lista de camisas a pedir.</p>
+                  </div>
+                )}
+              </div>
+
               {minor && (
                 <div className="space-y-3 rounded-lg border-2 border-[#c9961a] bg-[#fff8e0] p-3 text-sm">
                   <p className="font-extrabold">Dono menor de 18 anos — responsável legal</p>
@@ -401,7 +420,19 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
       {/* ───────── PASSO 3: pagamento e revisão ───────── */}
       <div hidden={step !== 3} className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <section className="space-y-5">
-          {isExt ? (
+          {allCourtesy ? (
+            <>
+              <div>
+                <h2 className="h-display text-3xl text-navy">3. Só cortesias de patrocinadores</h2>
+                <p className="text-sm text-muted">Não há nada a cobrar: a venda será lançada <strong>já como paga</strong>, sem link e sem taxa, e os abadás ficam prontos para entrega.</p>
+              </div>
+              <div className="field">
+                <label htmlFor="notes">Observação (opcional)</label>
+                <input id="notes" name="notes" className="input" maxLength={300} value={notes} onChange={(ev) => setNotes(ev.target.value)} />
+              </div>
+              <input type="hidden" name="holdMinutes" value="30" />
+            </>
+          ) : isExt ? (
             <>
               <div>
                 <h2 className="h-display text-3xl text-navy">3. Como esta venda foi paga?</h2>
@@ -490,17 +521,20 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode }
               {lines.map((l, idx) => (
                 <li key={l.key} className="flex items-start justify-between gap-3 py-2 first:pt-0">
                   <span><strong>{l.ownerName || `Abadá ${idx + 1}`}</strong><br /><span className="text-muted">{productOf(l.productId).name} · tam. {l.size || "—"}{l.babyLook ? " · Baby Look" : ""}</span></span>
-                  <span className="whitespace-nowrap font-bold">{brl(effectiveCents(l))}{priceChanged(l) && <span className="block text-xs font-normal text-muted line-through">{brl(productOf(l.productId).priceCents)}</span>}</span>
+                  <span className="whitespace-nowrap font-bold">{l.courtesy ? <>Cortesia<span className="block text-xs font-normal text-muted">{l.sponsor}</span></> : brl(effectiveCents(l))}{priceChanged(l) && <span className="block text-xs font-normal text-muted line-through">{brl(productOf(l.productId).priceCents)}</span>}</span>
                 </li>
               ))}
             </ul>
+            {feeCents > 0 && (
+              <div className="flex justify-between text-sm"><span>Taxa de pagamento ({bpsToPercentText(feeBps)}%)<br /><span className="text-xs text-muted">repassada ao comprador</span></span><span className="font-bold">{brl(feeCents)}</span></div>
+            )}
             <div className="flex items-end justify-between border-t-2 border-ink/10 pt-3">
               <span className="font-extrabold">Total</span>
               <span className="h-display text-4xl text-red">{brl(total)}</span>
             </div>
-            <p className="text-xs text-muted">O sistema bloqueia CPF e nome repetidos, inclusive de compras já feitas.</p>
-            {isExt && extMethod && <p className="rounded-lg bg-[#e7f6ea] p-2 text-xs font-bold text-[#0f5a25]">Será lançada como paga em: {EXTERNAL_OPTIONS.find((o) => o.v === extMethod)?.t}.</p>}
-            <SubmitButton pending={isExt ? "Lançando venda…" : "Gerando link…"} className="btn btn-red w-full">{isExt ? "Lançar venda como paga" : "Gerar link de pagamento"}</SubmitButton>
+            <p className="text-xs text-muted">O sistema bloqueia nome repetido, inclusive de compras já feitas.</p>
+            {isExt && !allCourtesy && extMethod && <p className="rounded-lg bg-[#e7f6ea] p-2 text-xs font-bold text-[#0f5a25]">Será lançada como paga em: {EXTERNAL_OPTIONS.find((o) => o.v === extMethod)?.t}.</p>}
+            <SubmitButton pending={isExt || allCourtesy ? "Lançando venda…" : "Gerando link…"} className="btn btn-red w-full">{isExt || allCourtesy ? "Lançar venda como paga" : "Gerar link de pagamento"}</SubmitButton>
             <button type="button" className="btn btn-white w-full" onClick={() => goTo(2)}>← Voltar e revisar os donos</button>
           </div>
         </aside>

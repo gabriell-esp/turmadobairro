@@ -7,7 +7,7 @@ import { assertPermission, can } from "@/lib/auth";
 import { EXTERNAL_METHODS, OrderError, createExternalPaidOrder, createOrder, isExternalMethod, type ItemInput } from "@/lib/orders";
 import { ensureCheckoutUrl } from "@/lib/payments";
 import { parsePayMethods } from "@/lib/mercadopago";
-import { ownerSchema, fieldErrorsFrom } from "@/lib/schemas";
+import { manualOwnerSchema, fieldErrorsFrom } from "@/lib/schemas";
 import { cleanName, parseBirthDate, parsePriceCents } from "@/lib/validators";
 import { rateLimit } from "@/lib/rate-limit";
 import { isSalesOpen } from "@/lib/settings";
@@ -39,8 +39,8 @@ export async function createManualSaleAction(_: FormState, formData: FormData): 
   const payMethods = parsePayMethods(formData.get("payMethods"));
 
   // Modo "venda feita por fora": já foi paga em dinheiro/Pix direto etc.; só lança no sistema.
-  const external = formData.get("mode") === "EXTERNAL";
-  const externalMethod = formData.get("externalMethod");
+  let external = formData.get("mode") === "EXTERNAL";
+  let externalMethod = formData.get("externalMethod");
   if (external) {
     if (!can(user, "sales.external")) return { error: "Você não tem permissão para lançar vendas por fora.", values: keep };
     if (!isExternalMethod(externalMethod)) errors.externalMethod = "Escolha como a venda foi paga.";
@@ -55,8 +55,8 @@ export async function createManualSaleAction(_: FormState, formData: FormData): 
   for (let i = 0; i < count; i++) {
     const g = (k: string) => formData.get(`i${i}_${k}`);
     if (g("productId") == null) continue; // linha removida
-    const parsed = ownerSchema.safeParse({
-      productId: g("productId"), ownerName: g("ownerName"), ownerCpf: g("ownerCpf"), ownerBirthDate: g("ownerBirthDate"),
+    const parsed = manualOwnerSchema.safeParse({
+      productId: g("productId"), ownerName: g("ownerName"), ownerCpf: "", ownerBirthDate: g("ownerBirthDate") ?? "",
       size: g("size"), babyLook: g("babyLook") ?? undefined, guardianName: g("guardianName") ?? "", guardianConfirm: g("guardianConfirm") ?? undefined,
     });
     if (!parsed.success) {
@@ -64,19 +64,32 @@ export async function createManualSaleAction(_: FormState, formData: FormData): 
       continue;
     }
     const d = parsed.data;
+    const courtesy = g("courtesy") === "on";
+    const sponsorName = cleanName(String(g("sponsor") ?? ""));
+    if (courtesy && sponsorName.length < 2) {
+      errors[`i${i}_sponsor`] = "Informe o nome do patrocinador desta cortesia.";
+      continue;
+    }
     const priceRaw = String(g("price") ?? "").trim();
-    const priceCents = priceRaw === "" ? undefined : parsePriceCents(priceRaw);
+    const priceCents = courtesy || priceRaw === "" ? undefined : parsePriceCents(priceRaw);
     if (priceCents === null) {
       errors[`i${i}_price`] = "Preço inválido. Ex.: 120,00";
       continue;
     }
     items.push({
-      priceCents,
-      productId: d.productId, ownerName: d.ownerName, ownerCpf: d.ownerCpf, ownerBirthDate: parseBirthDate(d.ownerBirthDate)!,
+      priceCents, courtesy, sponsorName: courtesy ? sponsorName : null,
+      productId: d.productId, ownerName: d.ownerName, ownerCpf: null, ownerBirthDate: d.ownerBirthDate.trim() ? parseBirthDate(d.ownerBirthDate) : null,
       size: d.size, babyLook: d.babyLook === "on", guardianName: d.guardianName || null,
       allowDuplicateName: organizer && g("allowDup") === "on",
     });
     rowIndex.push(i);
+  }
+  // Só cortesias: não há o que cobrar. O pedido já sai pago ("por fora"), sem link e sem taxa.
+  if (items.length && items.every((it) => it.courtesy)) {
+    if (!can(user, "sales.external")) return { error: "Você não tem permissão para lançar vendas sem cobrança.", values: keep };
+    external = true;
+    externalMethod = "COURTESY";
+    delete errors.externalMethod;
   }
   if (Object.keys(errors).length || !opts.success) return { fieldErrors: errors, values: keep, error: "Revise os campos destacados." };
   if (!items.length) return { error: "Adicione ao menos um abadá.", values: keep };
@@ -100,6 +113,7 @@ export async function createManualSaleAction(_: FormState, formData: FormData): 
       payMethods,
       bypassFreeze: frozenAllowed,
       allowPriceOverride: true,
+      allowCourtesy: true,
       priceReason: opts.data.priceReason,
       ignoreSaleWindow: can(user, "products.manage"),
       holdMinutes: organizer ? opts.data.holdMinutes : Math.min(opts.data.holdMinutes, 1440),
@@ -120,7 +134,7 @@ export async function createManualSaleAction(_: FormState, formData: FormData): 
       const fe: Record<string, string> = {};
       for (const d of e.details) {
         const row = rowIndex[d.index];
-        const field = { cpf: "ownerCpf", name: "ownerName", size: "size", product: "productId", babyLook: "babyLook", guardian: "guardianName", birth: "ownerBirthDate", price: "price" }[d.field];
+        const field = { courtesy: "sponsor", cpf: "ownerName", name: "ownerName", size: "size", product: "productId", babyLook: "babyLook", guardian: "guardianName", birth: "ownerBirthDate", price: "price" }[d.field];
         if (row != null) fe[`i${row}_${field}`] ??= d.message;
       }
       // erro sem item específico (ex.: falta o motivo do preço) volta para o campo do motivo

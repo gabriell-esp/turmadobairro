@@ -6,7 +6,7 @@ import { getCurrentEvent } from "@/lib/event";
 import { orderSearchWhere } from "@/lib/admin-search";
 import { fmtDateTime, orderCode } from "@/lib/format";
 import { maskCpf } from "@/lib/validators";
-import { decrypt } from "@/lib/crypto";
+import { decryptCpf } from "@/lib/crypto";
 import { markDeliveredAction } from "@/app/actions/admin-orders";
 import { AdminTitle, Empty, Kpi, Pagination } from "@/components/admin-ui";
 
@@ -132,7 +132,7 @@ export default async function Retirada({ searchParams }: { searchParams: Promise
                     ),
                     <tr key={i.id} className={i.deliveredAt ? "bg-[#f3fbf4]" : ""}>
                       <td className="font-bold">{i.ownerName}</td>
-                      <td className="whitespace-nowrap">{maskCpf(decrypt(i.ownerCpfEnc))}</td>
+                      <td className="whitespace-nowrap">{maskCpf(decryptCpf(i.ownerCpfEnc))}</td>
                       <td>{i.product.name} · <strong>{i.size}</strong>{i.babyLook ? " · Baby Look" : ""}</td>
                       <td>
                         <Link href={`/admin/pedidos/${i.orderId}`} className="font-bold text-blue underline">{orderCode(i.order.number)}</Link>

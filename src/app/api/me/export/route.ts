@@ -40,8 +40,8 @@ export async function GET() {
       itens: o.items.map((i) => ({
         produto: i.product.name,
         donoDoAbada: i.ownerName,
-        cpfDono: decrypt(i.ownerCpfEnc),
-        nascimentoDono: i.ownerBirthDate.toISOString().slice(0, 10),
+        cpfDono: i.ownerCpfEnc ? decrypt(i.ownerCpfEnc) : null,
+        nascimentoDono: i.ownerBirthDate ? i.ownerBirthDate.toISOString().slice(0, 10) : null,
         tamanho: i.size,
         babyLook: i.babyLook,
         responsavelLegal: i.guardianName,

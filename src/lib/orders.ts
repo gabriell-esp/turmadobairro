@@ -1,7 +1,8 @@
 import { Prisma, type Order, type OrderStatus } from "@prisma/client";
 import { db } from "./db";
 import { blindIndex, encrypt } from "./crypto";
-import { isSalesOpen } from "./settings";
+import { getFeeBps, isSalesOpen } from "./settings";
+import { feeForSubtotal } from "./fees";
 import { BABY_LOOK_SIZES, ageOn, cleanName, isFullName, isValidCpf, nameKey, onlyDigits } from "./validators";
 
 export const HOLD_MINUTES = Math.max(5, Number(process.env.ORDER_HOLD_MINUTES ?? 30));
@@ -10,8 +11,10 @@ export const MAX_ITEMS_PER_ORDER = 20;
 export type ItemInput = {
   productId: string;
   ownerName: string;
-  ownerCpf: string;
-  ownerBirthDate: Date;
+  /** Opcional em venda manual da equipe (a loja online sempre exige). */
+  ownerCpf?: string | null;
+  /** Nulo só em venda manual da equipe (a loja online sempre exige). */
+  ownerBirthDate: Date | null;
   size: string;
   babyLook: boolean;
   guardianName?: string | null;
@@ -19,9 +22,12 @@ export type ItemInput = {
   allowDuplicateName?: boolean;
   /** Venda manual: preço combinado (centavos) no lugar do preço de tabela. Exige allowPriceOverride + motivo. */
   priceCents?: number;
+  /** Venda manual: abadá de patrocinador. Preço 0, fora do total e do faturamento. Exige `sponsorName`. */
+  courtesy?: boolean;
+  sponsorName?: string | null;
 };
 
-export type ItemErrorField = "cpf" | "name" | "size" | "product" | "babyLook" | "guardian" | "birth" | "price";
+export type ItemErrorField = "courtesy" | "cpf" | "name" | "size" | "product" | "babyLook" | "guardian" | "birth" | "price";
 export type ItemError = { index: number; field: ItemErrorField; message: string };
 
 export class OrderError extends Error {
@@ -48,7 +54,7 @@ export async function expireStaleOrders(client: Tx | typeof db = db): Promise<nu
   return ids.length;
 }
 
-export type Candidate = { cpf: string; name: string; allowDuplicateName?: boolean };
+export type Candidate = { cpf?: string | null; name: string; allowDuplicateName?: boolean };
 
 /**
  * Procura conflitos de CPF/nome com abadás ATIVOS (pedidos pendentes ou pagos) do evento.
@@ -60,23 +66,23 @@ export async function findConflicts(
   candidates: Candidate[],
   excludeOrderId?: string,
 ): Promise<Map<number, { cpf?: boolean; name?: boolean }>> {
-  const cpfHashes = candidates.map((c) => blindIndex(onlyDigits(c.cpf)));
+  const cpfHashes = candidates.map((c) => (onlyDigits(c.cpf ?? "") ? blindIndex(onlyDigits(c.cpf ?? "")) : null));
   const keys = candidates.map((c) => nameKey(c.name));
   const existing = await client.orderItem.findMany({
     where: {
       eventId,
       active: true,
       ...(excludeOrderId ? { orderId: { not: excludeOrderId } } : {}),
-      OR: [{ ownerCpfHash: { in: cpfHashes } }, { ownerNameKey: { in: keys } }],
+      OR: [{ ownerCpfHash: { in: cpfHashes.filter((h): h is string => !!h) } }, { ownerNameKey: { in: keys } }],
     },
     select: { ownerCpfHash: true, ownerNameKey: true },
   });
-  const cpfSet = new Set(existing.map((e) => e.ownerCpfHash));
+  const cpfSet = new Set(existing.map((e) => e.ownerCpfHash).filter((h): h is string => !!h));
   const nameSet = new Set(existing.map((e) => e.ownerNameKey).filter(Boolean) as string[]);
   const result = new Map<number, { cpf?: boolean; name?: boolean }>();
   candidates.forEach((c, i) => {
     const r: { cpf?: boolean; name?: boolean } = {};
-    if (cpfSet.has(cpfHashes[i])) r.cpf = true;
+    if (cpfHashes[i] && cpfSet.has(cpfHashes[i]!)) r.cpf = true;
     if (!c.allowDuplicateName && nameSet.has(keys[i])) r.name = true;
     if (r.cpf || r.name) result.set(i, r);
   });
@@ -89,11 +95,13 @@ export function findInternalDuplicates(candidates: Candidate[]): Map<number, { c
   const seenCpf = new Map<string, number>();
   const seenName = new Map<string, number>();
   candidates.forEach((c, i) => {
-    const cpf = onlyDigits(c.cpf);
+    const cpf = onlyDigits(c.cpf ?? "");
     const key = nameKey(c.name);
     const r: { cpf?: boolean; name?: boolean } = {};
-    if (seenCpf.has(cpf)) r.cpf = true;
-    else seenCpf.set(cpf, i);
+    if (cpf) {
+      if (seenCpf.has(cpf)) r.cpf = true;
+      else seenCpf.set(cpf, i);
+    }
     if (!c.allowDuplicateName) {
       if (seenName.has(key)) r.name = true;
       else seenName.set(key, i);
@@ -153,6 +161,10 @@ type CreateOrderArgs = {
   allowPriceOverride?: boolean;
   /** Motivo obrigatório quando algum preço difere da tabela. */
   priceReason?: string;
+  /** Permite abadás de cortesia (venda manual da equipe). */
+  allowCourtesy?: boolean;
+  /** Soma a taxa do Mercado Pago ao total (padrão: sim). Vendas lançadas como pagas "por fora" não têm taxa. */
+  applyFee?: boolean;
 };
 
 export const MIN_PRICE_CENTS = 100;
@@ -169,13 +181,18 @@ export async function createOrder(args: CreateOrderArgs): Promise<Order> {
   const errors: ItemError[] = [];
   items.forEach((it, index) => {
     if (!isFullName(it.ownerName)) errors.push({ index, field: "name", message: "Informe o nome completo." });
-    if (!isValidCpf(it.ownerCpf)) errors.push({ index, field: "cpf", message: "CPF inválido." });
-    if (it.priceCents != null) {
+    const cpfTyped = onlyDigits(it.ownerCpf ?? "");
+    if (cpfTyped ? !isValidCpf(cpfTyped) : args.source === "ONLINE") errors.push({ index, field: "cpf", message: cpfTyped ? "CPF inválido." : "Informe o CPF." });
+    if (it.courtesy) {
+      if (!args.allowCourtesy) errors.push({ index, field: "courtesy", message: "Cortesia só pode ser lançada em venda manual." });
+      else if (cleanName(it.sponsorName ?? "").length < 2) errors.push({ index, field: "courtesy", message: "Informe o nome do patrocinador da cortesia." });
+    }
+    if (it.priceCents != null && !it.courtesy) {
       if (!args.allowPriceOverride) errors.push({ index, field: "price", message: "Preço não pode ser alterado nesta venda." });
       else if (!Number.isInteger(it.priceCents) || it.priceCents < MIN_PRICE_CENTS || it.priceCents > MAX_PRICE_CENTS)
         errors.push({ index, field: "price", message: "Preço entre R$ 1,00 e R$ 100.000,00." });
     }
-    if (ageOn(it.ownerBirthDate) < 18 && !cleanName(it.guardianName ?? "")) {
+    if (it.ownerBirthDate && ageOn(it.ownerBirthDate) < 18 && !cleanName(it.guardianName ?? "")) {
       errors.push({ index, field: "guardian", message: "Para menores de 18 anos, informe o responsável legal." });
     }
   });
@@ -192,6 +209,8 @@ export async function createOrder(args: CreateOrderArgs): Promise<Order> {
     if (v.name) errors.push({ index, field: "name", message: CONFLICT_MESSAGES.nameInternal });
   });
   if (errors.length) throw new OrderError("Há dados repetidos na compra.", errors);
+
+  const feeBps = args.applyFee === false ? 0 : await getFeeBps();
 
   try {
     return await db.$transaction(
@@ -253,15 +272,18 @@ export async function createOrder(args: CreateOrderArgs): Promise<Order> {
         });
         if (errors.length) throw new OrderError("Alguns dados já possuem abadá neste Kerb.", errors);
 
-        const priceOf = (it: ItemInput) => it.priceCents ?? byId.get(it.productId)!.priceCents;
-        const changed = items.filter((it) => it.priceCents != null && it.priceCents !== byId.get(it.productId)!.priceCents);
+        const priceOf = (it: ItemInput) => (it.courtesy ? 0 : (it.priceCents ?? byId.get(it.productId)!.priceCents));
+        const changed = items.filter((it) => !it.courtesy && it.priceCents != null && it.priceCents !== byId.get(it.productId)!.priceCents);
         const reason = (args.priceReason ?? "").trim().slice(0, 200);
         if (changed.length && reason.length < 3) throw new OrderError("Informe o motivo da alteração de preço.");
         let notes = args.notes ?? null;
         for (const it of changed) {
           notes = appendNote(notes, `Preço alterado (${cleanName(it.ownerName)}): tabela ${(byId.get(it.productId)!.priceCents / 100).toFixed(2)} → ${(it.priceCents! / 100).toFixed(2)}. Motivo: ${reason}`);
         }
-        const total = items.reduce((sum, it) => sum + priceOf(it), 0);
+        const subtotal = items.reduce((sum, it) => sum + priceOf(it), 0);
+        const feeCents = feeForSubtotal(subtotal, feeBps);
+        const total = subtotal + feeCents;
+        for (const it of items.filter((i) => i.courtesy)) notes = appendNote(notes, `Cortesia de patrocinador (${cleanName(it.sponsorName ?? "")}): ${cleanName(it.ownerName)}.`);
         const holdMs = (args.holdMinutes ?? HOLD_MINUTES) * 60_000;
         return tx.order.create({
           data: {
@@ -270,6 +292,8 @@ export async function createOrder(args: CreateOrderArgs): Promise<Order> {
             sellerId: args.sellerId ?? null,
             source: args.source,
             totalCents: total,
+            feeCents,
+            feeBps: feeCents > 0 ? feeBps : 0,
             buyerName: cleanName(args.buyer.name),
             buyerEmail: args.buyer.email ?? null,
             buyerPhone: args.buyer.phone ?? null,
@@ -283,8 +307,9 @@ export async function createOrder(args: CreateOrderArgs): Promise<Order> {
                 priceCents: priceOf(it),
                 ownerName: cleanName(it.ownerName),
                 ownerNameKey: it.allowDuplicateName ? null : nameKey(it.ownerName),
-                ownerCpfEnc: encrypt(onlyDigits(it.ownerCpf)),
-                ownerCpfHash: blindIndex(onlyDigits(it.ownerCpf)),
+                ...(onlyDigits(it.ownerCpf ?? "") ? { ownerCpfEnc: encrypt(onlyDigits(it.ownerCpf!)), ownerCpfHash: blindIndex(onlyDigits(it.ownerCpf!)) } : {}),
+                courtesy: !!it.courtesy,
+                sponsorName: it.courtesy ? cleanName(it.sponsorName ?? "") : null,
                 ownerBirthDate: it.ownerBirthDate,
                 size: it.size,
                 babyLook: it.babyLook,
@@ -395,6 +420,7 @@ export const EXTERNAL_METHODS = {
   CARD: "Cartão na maquininha",
   TRANSFER: "Transferência bancária",
   OTHER: "Outro meio",
+  COURTESY: "Cortesia de patrocinador (sem cobrança)",
 } as const;
 export type ExternalMethod = keyof typeof EXTERNAL_METHODS;
 export const isExternalMethod = (v: unknown): v is ExternalMethod => typeof v === "string" && v in EXTERNAL_METHODS;
@@ -409,7 +435,7 @@ export async function createExternalPaidOrder(
 ): Promise<Order> {
   const { externalMethod, recordedBy, ...rest } = args;
   const label = EXTERNAL_METHODS[externalMethod];
-  const order = await createOrder({ ...rest, holdMinutes: 30 });
+  const order = await createOrder({ ...rest, holdMinutes: 30, applyFee: false });
   const res = await markOrderPaid(order.id, { paymentId: `EXT-${order.number}`, status: "approved", method: `${label} (por fora)` });
   if (!res.changed) {
     await releaseOrder(order.id, "CANCELLED", "Falha ao lançar venda por fora");

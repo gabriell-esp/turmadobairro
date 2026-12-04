@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { decrypt } from "@/lib/crypto";
+import { decryptCpf } from "@/lib/crypto";
 import { brl, fmtBirth, fmtDateTime, orderCode } from "@/lib/format";
 import { maskCpf, onlyDigits } from "@/lib/validators";
 import type { Event, Order, OrderItem, Product, WhatsAppMessage } from "@prisma/client";
@@ -60,13 +60,16 @@ export function OrderDetail({ order, showPay = true, showCpf = "masked" }: { ord
             {order.items.map((i) => (
               <tr key={i.id}>
                 <td className="font-bold">{i.ownerName}{i.deliveredAt && <span className="badge badge-green ml-2">Retirado</span>}</td>
-                {showCpf !== "none" && <td className="whitespace-nowrap">{maskCpf(onlyDigits(decrypt(i.ownerCpfEnc)))}</td>}
+                {showCpf !== "none" && <td className="whitespace-nowrap">{maskCpf(decryptCpf(i.ownerCpfEnc))}</td>}
                 <td className="whitespace-nowrap">{fmtBirth(i.ownerBirthDate)}</td>
                 <td>{i.product.name}</td>
                 <td>{i.size}{i.babyLook ? " · Baby Look" : ""}</td>
-                <td className="text-right font-bold">{brl(i.priceCents)}</td>
+                <td className="text-right font-bold">{i.courtesy ? "Cortesia" : brl(i.priceCents)}</td>
               </tr>
             ))}
+            {order.feeCents > 0 && (
+              <tr><td colSpan={showCpf !== "none" ? 5 : 4} className="text-right text-sm text-muted">Taxa de pagamento (Mercado Pago)</td><td className="text-right font-bold">{brl(order.feeCents)}</td></tr>
+            )}
           </tbody>
         </table>
       </div>

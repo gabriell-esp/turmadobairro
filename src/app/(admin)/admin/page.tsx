@@ -33,10 +33,10 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
   const evScope = { ...scope, ...(event ? { eventId: event.id } : {}) };
 
   const [paidAgg, pendingCount, todayAgg, itemsPaid, recent] = await Promise.all([
-    db.order.aggregate({ where: { ...evScope, status: "PAID" }, _sum: { totalCents: true }, _count: true }),
+    db.order.aggregate({ where: { ...evScope, status: "PAID" }, _sum: { totalCents: true, feeCents: true }, _count: true }),
     db.order.count({ where: { ...evScope, status: "PENDING", expiresAt: { gt: new Date() } } }),
-    db.order.aggregate({ where: { ...evScope, status: "PAID", paidAt: { gte: startOfTodayBRT() } }, _sum: { totalCents: true }, _count: true }),
-    db.orderItem.count({ where: { order: { ...evScope, status: "PAID" }, active: true } }),
+    db.order.aggregate({ where: { ...evScope, status: "PAID", paidAt: { gte: startOfTodayBRT() } }, _sum: { totalCents: true, feeCents: true }, _count: true }),
+    db.orderItem.count({ where: { order: { ...evScope, status: "PAID" }, active: true, courtesy: false } }),
     db.order.findMany({ where: evScope, orderBy: { createdAt: "desc" }, take: 8, include: { items: { select: { id: true } } } }),
   ]);
 
@@ -48,7 +48,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       db.whatsAppMessage.count({ where: { status: { in: ["FAILED"] } } }),
       db.dataRequest.count({ where: { status: "OPEN" } }),
       db.$queryRaw<{ d: string; qty: bigint; total: bigint }[]>`
-        SELECT to_char(("paidAt" AT TIME ZONE 'America/Sao_Paulo')::date, 'DD/MM') AS d, count(*) AS qty, sum("totalCents") AS total
+        SELECT to_char(("paidAt" AT TIME ZONE 'America/Sao_Paulo')::date, 'DD/MM') AS d, count(*) AS qty, sum("totalCents" - "feeCents") AS total
         FROM "Order" WHERE status = 'PAID' AND "paidAt" > now() - interval '14 days'
         GROUP BY ("paidAt" AT TIME ZONE 'America/Sao_Paulo')::date ORDER BY ("paidAt" AT TIME ZONE 'America/Sao_Paulo')::date`,
       getWppStatus(),
@@ -177,10 +177,10 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       )}
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Faturamento pago" value={brl(paidAgg._sum.totalCents ?? 0)} sub={`${paidAgg._count} pedidos`} tone="green" />
-        <Kpi label="Abadás vendidos" value={String(itemsPaid)} sub="com pagamento aprovado" />
+        <Kpi label="Faturamento pago" value={brl((paidAgg._sum.totalCents ?? 0) - (paidAgg._sum.feeCents ?? 0))} sub={`${paidAgg._count} pedidos${paidAgg._sum.feeCents ? ` · taxa repassada ${brl(paidAgg._sum.feeCents)} (fora do faturamento)` : ""}`} tone="green" />
+        <Kpi label="Abadás vendidos" value={String(itemsPaid)} sub="com pagamento aprovado (sem cortesias)" />
         <Kpi label="Aguardando pagamento" value={String(pendingCount)} sub="reservas ativas" tone="gold" />
-        <Kpi label="Hoje" value={brl(todayAgg._sum.totalCents ?? 0)} sub={`${todayAgg._count} pedidos pagos`} tone="red" />
+        <Kpi label="Hoje" value={brl((todayAgg._sum.totalCents ?? 0) - (todayAgg._sum.feeCents ?? 0))} sub={`${todayAgg._count} pedidos pagos`} tone="red" />
       </div>
       {extra}
       <Panel title="Pedidos recentes" className="mt-6" action={<Link href="/admin/pedidos" className="text-sm font-bold text-blue underline">Ver todos</Link>}>

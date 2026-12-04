@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { can, getCurrentUser } from "@/lib/auth";
-import { decrypt } from "@/lib/crypto";
+import { decryptCpf } from "@/lib/crypto";
 import { getCurrentEvent } from "@/lib/event";
 import { toCsv } from "@/lib/csv";
 import { audit } from "@/lib/audit";
@@ -33,7 +33,7 @@ export async function GET(req: Request) {
     const withCpf = tipo === "completo";
     header = ["Pedido", "Dono do abadá", ...(withCpf ? ["CPF", "Nascimento"] : []), "Modelo", "Tamanho", "Baby Look", "Comprador", "WhatsApp comprador", "Entregue em"];
     rows = items.map((i) => [
-      orderCode(i.order.number), i.ownerName, ...(withCpf ? [formatCpf(decrypt(i.ownerCpfEnc)), fmtBirth(i.ownerBirthDate)] : []),
+      orderCode(i.order.number), i.ownerName, ...(withCpf ? [formatCpf(decryptCpf(i.ownerCpfEnc)), i.ownerBirthDate ? fmtBirth(i.ownerBirthDate) : ""] : []),
       i.product.name, i.size, i.babyLook ? "sim" : "não", i.order.buyerName, formatPhone(i.order.buyerPhone), i.deliveredAt ? fmtDateTime(i.deliveredAt) : "",
     ]);
     name = withCpf ? "abadas-completo" : "abadas-producao";

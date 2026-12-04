@@ -142,6 +142,7 @@ Se o estado ficar em erro: `docker compose logs --tail 50 wppconnect`. Se o QR n
 | Atualizar o site | envie os arquivos novos e rode o `up -d --build` (as migrations rodam sozinhas) |
 | **Backup** (banco + fotos) | `sh deploy/backup.sh` — agende no `crontab -e`: `0 3 * * * cd /opt/turmadobairro && sh deploy/backup.sh >> deploy/backups/backup.log 2>&1`. **Copie os arquivos de `deploy/backups` para fora do servidor.** |
 | Restaurar o banco | `gunzip -c deploy/backups/db-AAAAMMDD-HHMMSS.sql.gz \| docker compose --env-file .env.production -f docker-compose.prod.yml exec -T db psql -U turma -d turmadobairro` (em banco vazio) |
+| **Zerar os pedidos** (antes de abrir as vendas de verdade) | 1) `sh deploy/backup.sh` · 2) simulação, não apaga nada: `docker compose --env-file .env.production -f docker-compose.prod.yml exec app npx tsx prisma/reset-orders.ts` · 3) para apagar de verdade: `docker compose --env-file .env.production -f docker-compose.prod.yml exec -e CONFIRMAR=APAGAR app npx tsx prisma/reset-orders.ts`. Apaga pedidos, abadás vendidos, pagamentos e mensagens ligadas a pedidos, e a numeração volta para TB-00001. **Mantém** modelos/estoque, evento, equipe, patrocínios, galeria e configurações. |
 | Monitorar | `https://SEU-DOMINIO/api/health` deve responder `{"ok":true}` (use UptimeRobot ou similar) |
 | Parar tudo | `docker compose --env-file .env.production -f docker-compose.prod.yml down` (**sem** `-v`, que apagaria o banco!) |
 

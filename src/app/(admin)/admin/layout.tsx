@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import {
-  BarChart3, Boxes, CalendarDays, ClipboardList, Handshake, Image as ImageIcon, Link2, MessageCircle, PackageCheck,
+  BarChart3, Boxes, CalendarDays, ClipboardList, Factory, Handshake, Image as ImageIcon, Link2, MessageCircle, PackageCheck,
   PlusCircle, ScrollText, Search, Settings, ShieldCheck, Shirt, UserCog, Users, ExternalLink,
 } from "lucide-react";
 import { can, requireStaff, type Permission } from "@/lib/auth";
@@ -33,6 +33,7 @@ const NAV: { title: string; items: Item[] }[] = [
       { href: "/admin/galeria", label: "Galeria", icon: ImageIcon, perm: "gallery.manage" },
       { href: "/admin/patrocinios", label: "Patrocínios", icon: Handshake, perm: "sponsors.manage" },
       { href: "/admin/relatorios", label: "Relatórios", icon: Boxes, perm: "dashboard.full" },
+      { href: "/admin/camisas", label: "Camisas a pedir", icon: Factory, perm: "dashboard.full" },
       { href: "/admin/membros", label: "Membros", icon: Users, perm: "members.view" },
     ],
   },

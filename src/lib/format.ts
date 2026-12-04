@@ -12,8 +12,8 @@ export const fmtTime = (d: Date | string) =>
 export const fmtDateTime = (d: Date | string) => `${fmtDate(d)} ${fmtTime(d)}`;
 
 /** Campos "date" do banco são UTC meia-noite; exibe sem deslocar de fuso. */
-export const fmtBirth = (d: Date | string) =>
-  new Date(d).toLocaleDateString("pt-BR", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
+export const fmtBirth = (d: Date | string | null | undefined) =>
+  !d ? "—" : new Date(d).toLocaleDateString("pt-BR", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
 
 export const toDateInput = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 

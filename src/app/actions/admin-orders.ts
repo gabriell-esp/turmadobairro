@@ -11,6 +11,9 @@ import { retryMessage } from "@/lib/wpp";
 import { PAY_METHOD_LABEL, parsePayMethods } from "@/lib/mercadopago";
 import { audit } from "@/lib/audit";
 import { orderCode } from "@/lib/format";
+import { updateOrder, type OrderEditItem } from "@/lib/order-edit";
+import { parseBirthDate, parsePriceCents } from "@/lib/validators";
+import type { FormState } from "./types";
 
 const back = (id: string, kind: "msg" | "err", text: string): never =>
   redirect(`/admin/pedidos/${id}?${kind}=${encodeURIComponent(text)}`);
@@ -147,4 +150,64 @@ export async function retryWhatsAppAction(formData: FormData) {
   await audit(who(user), "whatsapp.retry", "WhatsAppMessage", id, { ok });
   revalidatePath("/admin/whatsapp");
   redirect(`/admin/whatsapp?${ok ? "msg" : "err"}=${encodeURIComponent(ok ? "Mensagem enviada." : "Falha no envio — veja o erro na lista.")}`);
+}
+
+/** Corrige os dados de um pedido (nome/CPF/nascimento/tamanho/responsável/preço do abadá e dados do comprador). */
+export async function updateOrderAction(_: FormState, formData: FormData): Promise<FormState> {
+  const id = String(formData.get("id") ?? "");
+  const keep: Record<string, string> = {};
+  for (const [k, v] of formData.entries()) if (typeof v === "string" && !k.startsWith("$ACTION")) keep[k] = v;
+
+  const user = await getCurrentUser();
+  if (!user || !can(user, "orders.edit")) return { error: "Sem permissão para editar pedidos.", values: keep };
+  const order = await db.order.findUnique({ where: { id }, select: { id: true, number: true, status: true, sellerId: true, source: true } });
+  if (!order) return { error: "Pedido não encontrado.", values: keep };
+  const organizer = can(user, "orders.all");
+  if (!organizer && order.sellerId !== user.id) return { error: "Sem permissão para este pedido.", values: keep };
+  if (!organizer && order.status !== "PENDING") return { error: "Vendedores só podem editar pedidos que ainda aguardam pagamento. Peça a um organizador.", values: keep };
+
+  const count = Math.min(20, Math.max(0, Number(formData.get("count") ?? 0)));
+  const fieldErrors: Record<string, string> = {};
+  const items: OrderEditItem[] = [];
+  for (let i = 0; i < count; i++) {
+    const g = (k: string) => String(formData.get(`i${i}_${k}`) ?? "");
+    const birthRaw = g("ownerBirthDate").trim();
+    const birth = birthRaw ? parseBirthDate(birthRaw) : null;
+    if (birthRaw && !birth) fieldErrors[`i${i}_ownerBirthDate`] = "Data de nascimento inválida.";
+    const priceRaw = g("price").trim();
+    const price = priceRaw ? parsePriceCents(priceRaw) : undefined;
+    if (price === null) fieldErrors[`i${i}_price`] = "Preço inválido. Ex.: 120,00";
+    items.push({
+      id: g("id"), ownerName: g("ownerName"), ownerCpf: g("ownerCpf"), ownerBirthDate: birth, size: g("size"),
+      babyLook: g("babyLook") === "on", guardianName: g("guardianName"), priceCents: price ?? undefined,
+      allowDuplicateName: organizer ? g("allowDup") === "on" : undefined,
+    });
+  }
+  if (Object.keys(fieldErrors).length) return { fieldErrors, error: "Revise os campos destacados.", values: keep };
+
+  let relinked: "ok" | "fail" | null = null;
+  try {
+    const res = await updateOrder(id, {
+      buyerName: String(formData.get("buyerName") ?? ""),
+      buyerPhone: String(formData.get("buyerPhone") ?? ""),
+      buyerEmail: String(formData.get("buyerEmail") ?? ""),
+      reason: String(formData.get("reason") ?? ""),
+      items,
+    }, { actorName: user.name });
+    if (!res.changes.length) return { error: "Nada foi alterado.", values: keep };
+    await audit(who(user), "order.edit", "Order", id, { code: orderCode(order.number), changes: res.changes, linkReset: res.linkReset });
+    revalidatePath(`/admin/pedidos/${id}`);
+    relinked = res.linkReset ? await ensureCheckoutUrl(id).then(() => "ok" as const).catch(() => "fail" as const) : null;
+  } catch (e) {
+    if (e instanceof OrderError) {
+      const map: Record<string, string> = { cpf: "ownerCpf", name: "ownerName", size: "size", product: "size", babyLook: "babyLook", guardian: "guardianName", birth: "ownerBirthDate", price: "price" };
+      const fe: Record<string, string> = {};
+      for (const d of e.details) fe[`i${d.index}_${map[d.field]}`] ??= d.message;
+      return { error: e.message, fieldErrors: fe, values: keep };
+    }
+    console.error("[order-edit]", e);
+    return { error: "Não foi possível salvar as alterações.", values: keep };
+  }
+  const msg = relinked === "ok" ? "Pedido atualizado e novo link de pagamento gerado (o total mudou)." : relinked === "fail" ? "Pedido atualizado, mas o total mudou e não foi possível gerar o novo link: use “Gerar novo link”." : "Pedido atualizado. As alterações ficaram registradas nas observações.";
+  redirect(`/admin/pedidos/${id}?msg=${encodeURIComponent(msg)}`);
 }

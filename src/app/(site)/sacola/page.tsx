@@ -6,6 +6,8 @@ import { decrypt } from "@/lib/crypto";
 import { brl, fmtBirth } from "@/lib/format";
 import { ageOn, formatPhone, maskCpf, onlyDigits } from "@/lib/validators";
 import { HOLD_MINUTES } from "@/lib/orders";
+import { bpsToPercentText, feeForSubtotal } from "@/lib/fees";
+import { getFeeBps } from "@/lib/settings";
 import { PageHero } from "@/components/page-shell";
 import { CartView } from "@/components/cart-view";
 
@@ -20,7 +22,10 @@ export default async function SacolaPage({ searchParams }: { searchParams: Promi
     include: { items: { orderBy: { createdAt: "asc" }, include: { product: true } } },
   });
   const items = cart?.items ?? [];
-  const total = items.reduce((s, i) => s + i.product.priceCents, 0);
+  const subtotal = items.reduce((s, i) => s + i.product.priceCents, 0);
+  const feeBps = await getFeeBps();
+  const fee = feeForSubtotal(subtotal, feeBps);
+  const total = subtotal + fee;
 
   return (
     <>
@@ -37,6 +42,9 @@ export default async function SacolaPage({ searchParams }: { searchParams: Promi
           <CartView
             holdMinutes={HOLD_MINUTES}
             phone={formatPhone(user.phone)}
+            subtotalLabel={brl(subtotal)}
+            feeLabel={fee > 0 ? brl(fee) : null}
+            feePercentLabel={bpsToPercentText(feeBps)}
             totalLabel={brl(total)}
             lines={items.map((i) => ({
               id: i.id,
