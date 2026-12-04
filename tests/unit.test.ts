@@ -6,6 +6,7 @@ import { parsePriceCents } from "@/lib/validators";
 import { isHexColor } from "@/components/shirt-art";
 import { excludedPaymentTypes, parsePayMethods, verifyWebhookSignature } from "@/lib/mercadopago";
 import { parseWppNumber } from "@/lib/wpp";
+import { LOGO_PLACEMENTS, centsToInput, deltaPct, placementLabel, summarize } from "@/lib/sponsors";
 import { csvCell } from "@/lib/csv";
 import { findInternalDuplicates } from "@/lib/orders";
 import { safeNext } from "@/lib/auth-pure";
@@ -87,6 +88,43 @@ describe("número do WhatsApp conectado", () => {
     expect(parseWppNumber(undefined)).toBeNull();
     expect(parseWppNumber("abc@c.us")).toBeNull();
     expect(parseWppNumber("123@c.us")).toBeNull();
+  });
+});
+
+describe("patrocínios", () => {
+  it("tem exatamente os locais combinados, na ordem", () => {
+    expect(LOGO_PLACEMENTS.map((p) => p.label)).toEqual(["Costas", "Frente", "Manga Direita", "Manga Esquerda", "Banner", "Outro"]);
+    expect(placementLabel("RIGHT_SLEEVE")).toBe("Manga Direita");
+    expect(placementLabel("XYZ")).toBe("XYZ");
+  });
+  it("converte centavos para o campo de valor e de volta", () => {
+    expect(centsToInput(150000)).toBe("1500,00");
+    expect(centsToInput(0)).toBe("0,00");
+    expect(parsePriceCents(centsToInput(123456))).toBe(123456);
+  });
+});
+
+describe("patrocínios: totais e comparativo", () => {
+  const items = [
+    { valueCents: 100000, paid: true, logoPlacement: "BACK" },
+    { valueCents: 50000, paid: false, logoPlacement: "BACK" },
+    { valueCents: 0, paid: true, logoPlacement: "BANNER" },
+  ];
+  it("separa recebido e a receber, conta trocas e agrupa por local", () => {
+    const s = summarize(items);
+    expect(s).toMatchObject({ count: 3, totalCents: 150000, paidCents: 100000, pendingCents: 50000, inKind: 1, paidCount: 2 });
+    expect(s.byPlacement.BACK).toEqual({ count: 2, cents: 150000 });
+    expect(s.byPlacement.BANNER).toEqual({ count: 1, cents: 0 });
+    expect(s.byPlacement.FRONT).toEqual({ count: 0, cents: 0 });
+  });
+  it("lista vazia zera tudo", () => {
+    expect(summarize([])).toMatchObject({ count: 0, totalCents: 0, paidCents: 0, pendingCents: 0 });
+  });
+  it("variação percentual sobre o ano anterior", () => {
+    expect(deltaPct(150, 100)).toBe(50);
+    expect(deltaPct(80, 100)).toBe(-20);
+    expect(deltaPct(100, 100)).toBe(0);
+    expect(deltaPct(100, 0)).toBeNull();
   });
 });
 

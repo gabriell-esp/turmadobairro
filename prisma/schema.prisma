@@ -398,3 +398,31 @@ model AuditLog {
   @@index([createdAt])
   @@index([entity, entityId])
 }
+
+/// Onde a logomarca do patrocinador aparece.
+enum LogoPlacement {
+  BACK
+  FRONT
+  RIGHT_SLEEVE
+  LEFT_SLEEVE
+  BANNER
+  OTHER
+}
+
+/// Patrocínios conseguidos para o Kerb (dinheiro ou troca por algo).
+model Sponsorship {
+  id            String        @id @default(cuid())
+  name          String // nome do patrocinador
+  valueCents    Int           @default(0) // valor em centavos (0 quando é só troca)
+  paymentMethod String // texto livre: "Pix", "Em troca de 20 chopes", ...
+  logoPlacement LogoPlacement
+  notes         String?
+  year          Int // edição do Kerb a que o patrocínio se refere (permite comparar com anos anteriores)
+  paid          Boolean       @default(false) // já foi pago/recebido?
+  paidAt        DateTime? // quando foi marcado como pago (nulo se já veio pago ou se ainda não pagou)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([createdAt])
+  @@index([year])
+}

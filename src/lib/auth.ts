@@ -84,6 +84,7 @@ export type Permission =
   | "settings.manage"
   | "whatsapp.manage"
   | "gallery.manage"
+  | "sponsors.manage" // patrocínios (valores): somente gestores
   | "audit.view"
   | "lgpd.manage";
 
