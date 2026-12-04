@@ -197,49 +197,52 @@ export default async function PatrociniosAdmin({ searchParams }: { searchParams:
         </form>
       </Panel>
 
-      <h2 className="h-display mb-3 text-2xl text-navy">Patrocínios de {year}</h2>
+      <h2 className="h-display mb-1 text-2xl text-navy">Patrocínios de {year}</h2>
+      <p className="mb-3 text-xs text-muted">Toque em uma linha para ver os detalhes, editar ou excluir.</p>
       {items.length === 0 ? <Empty>Nenhum patrocínio lançado em {year}.</Empty> : (
-        <ul className="space-y-3">
+        <ul className="space-y-1.5">
           {items.map((s) => (
-            <li key={s.id} className={`card-flat p-4 ${s.paid ? "" : "border-l-8 !border-l-[#e0a100]"}`}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="h-display text-2xl text-navy">{s.name}</p>
-                  <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-                    <span className={`badge ${s.paid ? "badge-green" : "badge-yellow"}`}>{s.paid ? `✓ Pago${s.paidAt ? ` em ${fmtDate(s.paidAt)}` : ""}` : "A receber"}</span>
-                    <span className="badge badge-blue">Logo: {placementLabel(s.logoPlacement)}</span>
-                  </p>
-                  <p className="mt-2 text-sm"><span className="font-extrabold">Pagamento:</span> {s.paymentMethod}</p>
-                  {s.notes && <p className="mt-1 text-sm text-muted">{s.notes}</p>}
-                </div>
-                <p className={`h-display text-3xl ${s.valueCents > 0 ? "text-[#0f6a2c]" : "text-[#8a5a00]"}`}>{s.valueCents > 0 ? brl(s.valueCents) : "Troca"}</p>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {s.paid ? (
-                  <form action={setSponsorshipPaidAction}>
-                    <input type="hidden" name="id" value={s.id} />
-                    <input type="hidden" name="paid" value="0" />
-                    <ConfirmSubmit message={`Desfazer o pagamento de ${s.name}? Ele volta para "a receber".`} className="btn btn-sm btn-white">Desfazer pagamento</ConfirmSubmit>
-                  </form>
-                ) : (
-                  <form action={setSponsorshipPaidAction} className="max-sm:w-full">
-                    <input type="hidden" name="id" value={s.id} />
-                    <input type="hidden" name="paid" value="1" />
-                    <button className="btn btn-sm !bg-[#1a9a43] text-white max-sm:w-full max-sm:h-11">✓ Marcar como pago</button>
-                  </form>
-                )}
-                <form action={deleteSponsorshipAction}>
-                  <input type="hidden" name="id" value={s.id} />
-                  <ConfirmSubmit message={`Excluir o patrocínio de ${s.name}? Isso não pode ser desfeito.`} className="btn btn-sm btn-ghost !text-red-dark">Excluir</ConfirmSubmit>
-                </form>
-                <details className="group w-full">
-                  <summary className="btn btn-sm btn-white inline-flex w-auto">Editar</summary>
-                  <form action={updateSponsorshipAction} className="mt-3 grid gap-4 rounded-xl border-2 border-ink/10 p-4 sm:grid-cols-2">
+            <li key={s.id} className={`card-flat grid grid-cols-[1fr_auto] items-center gap-x-2 px-3 py-2 ${s.paid ? "" : "border-l-8 !border-l-[#e0a100]"}`}>
+              {/* Linha resumida; clique para ver detalhes, editar ou excluir */}
+              <details className="group min-w-0">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 [&::-webkit-details-marker]:hidden">
+                  <span aria-hidden="true" className="text-xs text-muted transition-transform group-open:rotate-90">▶</span>
+                  <span className="min-w-0 flex-1 basis-40 truncate font-extrabold text-navy">{s.name}</span>
+                  <span className="badge badge-blue">{placementLabel(s.logoPlacement)}</span>
+                  {s.paid && <span className="badge badge-green">✓ Pago</span>}
+                  <span className="hidden min-w-0 truncate text-xs text-muted sm:block sm:max-w-[16rem]">{s.paymentMethod}</span>
+                  <span className={`ml-auto font-extrabold tabular-nums ${s.valueCents > 0 ? "text-[#0f6a2c]" : "text-[#8a5a00]"}`}>{s.valueCents > 0 ? brl(s.valueCents) : "Troca"}</span>
+                </summary>
+                <div className="mt-2 space-y-3 border-t border-ink/10 pt-3">
+                  <p className="text-sm"><span className="font-extrabold">Pagamento:</span> {s.paymentMethod}</p>
+                  {s.notes && <p className="text-sm text-muted">{s.notes}</p>}
+                  {s.paid && s.paidAt && <p className="text-sm text-muted">Pago em {fmtDate(s.paidAt)}</p>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {s.paid && (
+                      <form action={setSponsorshipPaidAction}>
+                        <input type="hidden" name="id" value={s.id} />
+                        <input type="hidden" name="paid" value="0" />
+                        <ConfirmSubmit message={`Desfazer o pagamento de ${s.name}? Ele volta para "a receber".`} className="btn btn-sm btn-white">Desfazer pagamento</ConfirmSubmit>
+                      </form>
+                    )}
+                    <form action={deleteSponsorshipAction}>
+                      <input type="hidden" name="id" value={s.id} />
+                      <ConfirmSubmit message={`Excluir o patrocínio de ${s.name}? Isso não pode ser desfeito.`} className="btn btn-sm btn-ghost !text-red-dark">Excluir</ConfirmSubmit>
+                    </form>
+                  </div>
+                  <form action={updateSponsorshipAction} className="grid gap-4 rounded-xl border-2 border-ink/10 p-4 sm:grid-cols-2">
                     <Fields idp={s.id} years={formYears} year={year} initial={s} />
                     <div className="flex flex-wrap gap-2 sm:col-span-2"><button className="btn btn-sm btn-blue">Salvar alterações</button></div>
                   </form>
-                </details>
-              </div>
+                </div>
+              </details>
+              {!s.paid && (
+                <form action={setSponsorshipPaidAction}>
+                  <input type="hidden" name="id" value={s.id} />
+                  <input type="hidden" name="paid" value="1" />
+                  <button className="btn btn-sm !bg-[#1a9a43] text-white">✓ Marcar pago</button>
+                </form>
+              )}
             </li>
           ))}
         </ul>
