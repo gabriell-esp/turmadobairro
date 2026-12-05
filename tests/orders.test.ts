@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { OrderError, createExternalPaidOrder, createOrder, expireStaleOrders, markOrderPaid, releaseOrder, type ItemInput } from "@/lib/orders";
+import { OrderError, createExternalPaidOrder, createOrder, expireStaleOrders, markOrderPaid, releaseOrder, reviveOrder, type ItemInput } from "@/lib/orders";
+import { payPageUrl, resolvePayment } from "@/lib/payments";
 import { rateLimit } from "@/lib/rate-limit";
 import { updateOrder, type OrderEditItem } from "@/lib/order-edit";
 
@@ -392,5 +393,102 @@ describe("cortesia de patrocinador e venda sem CPF", () => {
   it("vários abadás sem CPF não colidem entre si; o nome continua único", async () => {
     await expect(manual([item(0, { ownerCpf: null }), item(1, { ownerCpf: null })])).resolves.toBeTruthy();
     await expect(manual([item(2, { ownerCpf: null, ownerName: "Pessoa Numeroa" })])).rejects.toMatchObject({ details: [{ field: "name" }] });
+  });
+});
+
+describe("reativar pedido com a reserva vencida", () => {
+  const expire = async (id: string) => {
+    await db.order.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 60_000), mpInitPoint: "https://mp.example/antigo", mpPreferenceId: "pref-antiga" } });
+    await expireStaleOrders();
+  };
+
+  it("pedido ainda dentro do prazo é devolvido sem mudar", async () => {
+    const o = await make([item(0)]);
+    const r = await reviveOrder(o.id);
+    expect(r.revived).toBe(false);
+    expect(r.order.expiresAt.getTime()).toBe(o.expiresAt.getTime());
+  });
+
+  it("pedido expirado volta a PENDING com nova reserva, itens ativos e link antigo descartado", async () => {
+    const o = await make([item(0), item(1)]);
+    await expire(o.id);
+    expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe("EXPIRED");
+    const r = await reviveOrder(o.id, { holdMinutes: 60 });
+    expect(r.revived).toBe(true);
+    expect(r.order.status).toBe("PENDING");
+    expect(r.order.mpInitPoint).toBeNull();
+    expect(r.order.mpPreferenceId).toBeNull();
+    expect(r.order.expiresAt.getTime()).toBeGreaterThan(Date.now() + 50 * 60_000);
+    const rows = await db.orderItem.findMany({ where: { orderId: o.id } });
+    expect(rows.every((i) => i.active)).toBe(true);
+    // a reserva voltou a valer: outro comprador não consegue o mesmo CPF
+    await expect(make([item(0, { ownerName: "Outro Nome Completo" })])).rejects.toMatchObject({ details: [{ field: "cpf" }] });
+  });
+
+  it("pendente com prazo vencido (ainda não varrido) também reativa", async () => {
+    const o = await make([item(0)]);
+    await db.order.update({ where: { id: o.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+    const r = await reviveOrder(o.id);
+    expect(r.revived).toBe(true);
+    expect(r.order.expiresAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("recusa quando o estoque acabou ou o CPF foi usado por outra compra", async () => {
+    const a = await make([item(0)]);
+    await expire(a.id);
+    await make([item(1), item(2), item(3)]); // estoque 3: leva tudo
+    await expect(reviveOrder(a.id)).rejects.toThrow(/esgotou/);
+    expect((await db.order.findUniqueOrThrow({ where: { id: a.id } })).status).toBe("EXPIRED");
+
+    await db.product.update({ where: { id: productId }, data: { stock: 10 } });
+    const b = await make([item(4)]);
+    await expire(b.id);
+    await make([item(4, { ownerName: "Outra Pessoa Completa" })]); // pegou o CPF
+    await expect(reviveOrder(b.id)).rejects.toThrow(/já foram usados/);
+  });
+
+  it("pago e cancelado não reativam", async () => {
+    const p = await make([item(0)]);
+    await markOrderPaid(p.id, { paymentId: "1", status: "approved" });
+    await expect(reviveOrder(p.id)).rejects.toThrow(/já foi pago/);
+    const c = await make([item(1)]);
+    await releaseOrder(c.id, "CANCELLED", "teste");
+    await expect(reviveOrder(c.id)).rejects.toThrow(/cancelado/);
+  });
+
+  it("respeita o congelamento das vendas (exceto gestor)", async () => {
+    const o = await make([item(0)]);
+    await expire(o.id);
+    await db.setting.create({ data: { key: "sales_open", value: "false" } });
+    await expect(reviveOrder(o.id)).rejects.toThrow(/congeladas/);
+    const r = await reviveOrder(o.id, { bypassFreeze: true });
+    expect(r.revived).toBe(true);
+  });
+});
+
+describe("link fixo de pagamento (/pagar)", () => {
+  it("pedido no prazo abre o pagamento e guarda o link; pago vai para o obrigado", async () => {
+    const o = await make([item(0)]);
+    const r = await resolvePayment(o.id);
+    expect(r.kind).toBe("redirect");
+    expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).mpInitPoint).toBeTruthy();
+    await markOrderPaid(o.id, { paymentId: "9", status: "approved" });
+    expect((await resolvePayment(o.id)).kind).toBe("paid");
+  });
+
+  it("reserva vencida pede reativação, e cancelado/inexistente são avisados", async () => {
+    const o = await make([item(0)]);
+    await db.order.update({ where: { id: o.id }, data: { expiresAt: new Date(Date.now() - 60_000), mpInitPoint: "https://mp.example/antigo" } });
+    expect((await resolvePayment(o.id)).kind).toBe("expired");
+    await expireStaleOrders();
+    expect((await resolvePayment(o.id)).kind).toBe("expired");
+    const c = await make([item(1)]);
+    await releaseOrder(c.id, "CANCELLED");
+    expect((await resolvePayment(c.id)).kind).toBe("closed");
+    expect((await resolvePayment("nao-existe")).kind).toBe("closed");
+  });
+
+  it("o link a enviar é o do site, não o do Mercado Pago", () => {
+    expect(payPageUrl("abc123").endsWith("/pagar/abc123")).toBe(true);
   });
 });

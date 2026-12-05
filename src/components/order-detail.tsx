@@ -27,14 +27,18 @@ export function OrderDetail({ order, showPay = true, showCpf = "masked" }: { ord
       {order.status === "PENDING" && !expired && showPay && (
         <div className="alert alert-info flex flex-wrap items-center justify-between gap-3">
           <span>Pedido reservado até <strong>{fmtDateTime(order.expiresAt)}</strong>. Conclua o pagamento para garantir seus abadás.</span>
-          {order.mpInitPoint && (
-            <a href={order.mpInitPoint} className="btn btn-sm btn-red">Pagar agora</a>
-          )}
+          <a href={`/pagar/${order.id}`} className="btn btn-sm btn-red">Pagar agora</a>
         </div>
       )}
       {(order.status === "EXPIRED" || (order.status === "PENDING" && expired)) && (
         <div className="alert alert-error">
-          O prazo para pagamento terminou e os abadás voltaram para a venda. <Link href="/loja" className="underline">Faça uma nova compra</Link>.
+          <p>O prazo para pagamento terminou e a reserva venceu.</p>
+          {showPay && (
+            <p className="mt-2 flex flex-wrap items-center gap-3">
+              <a href={`/pagar/${order.id}`} className="btn btn-sm btn-red">Reativar pedido e pagar</a>
+              <span className="text-sm">Se os abadás ainda estiverem livres, você segue sem preencher tudo de novo. Ou <Link href="/loja" className="underline">faça uma nova compra</Link>.</span>
+            </p>
+          )}
         </div>
       )}
       {order.status === "PAID" && (

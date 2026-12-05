@@ -1,6 +1,6 @@
 import { Prisma, type Order, type OrderStatus } from "@prisma/client";
 import { db } from "./db";
-import { blindIndex, encrypt } from "./crypto";
+import { blindIndex, decryptCpf, encrypt } from "./crypto";
 import { getFeeBps, isSalesOpen } from "./settings";
 import { feeForSubtotal } from "./fees";
 import { BABY_LOOK_SIZES, ageOn, cleanName, isFullName, isValidCpf, nameKey, onlyDigits } from "./validators";
@@ -341,6 +341,77 @@ export async function releaseOrder(orderId: string, status: Extract<OrderStatus,
     await tx.orderItem.updateMany({ where: { orderId }, data: { active: false } });
     return tx.order.update({ where: { id: orderId }, data: { status, cancelledReason: reason ?? null } });
   });
+}
+
+/**
+ * Reativa um pedido que ficou sem pagar (reserva vencida): reserva de novo os abadás, confere estoque e se
+ * o CPF/nome continuam livres, e dá um novo prazo. Quem pagava e saiu do app de pagamento volta de onde parou.
+ * Pedido ainda dentro do prazo é devolvido como está. Pago, cancelado ou reembolsado não reativa.
+ */
+export async function reviveOrder(
+  orderId: string,
+  opts: { holdMinutes?: number; bypassFreeze?: boolean } = {},
+): Promise<{ order: Order; revived: boolean }> {
+  const found = await db.order.findUnique({ where: { id: orderId }, select: { status: true, expiresAt: true } });
+  if (!found) throw new OrderError("Pedido não encontrado.");
+  if (found.status === "PENDING" && found.expiresAt > new Date()) return { order: await db.order.findUniqueOrThrow({ where: { id: orderId } }), revived: false };
+  if (!opts.bypassFreeze && !(await isSalesOpen())) throw new OrderError("As vendas estão congeladas no momento.");
+
+  try {
+    return await db.$transaction(
+      async (tx) => {
+        const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
+        if (!order) throw new OrderError("Pedido não encontrado.");
+        if (order.status === "PAID") throw new OrderError("Este pedido já foi pago.");
+        if (order.status !== "PENDING" && order.status !== "EXPIRED")
+          throw new OrderError("Este pedido foi cancelado e não pode ser reativado. Faça uma nova compra.");
+        if (order.status === "PENDING" && order.expiresAt > new Date()) return { order, revived: false };
+
+        const productIds = [...new Set(order.items.map((i) => i.productId))];
+        await tx.$queryRaw`SELECT id FROM "Product" WHERE id IN (${Prisma.join(productIds)}) FOR UPDATE`;
+        const products = await tx.product.findMany({ where: { id: { in: productIds } } });
+        const byId = new Map(products.map((p) => [p.id, p]));
+        const active = await tx.orderItem.groupBy({
+          by: ["productId"],
+          where: { active: true, productId: { in: productIds }, orderId: { not: order.id } },
+          _count: { _all: true },
+        });
+        const activeMap = new Map(active.map((a) => [a.productId, a._count._all]));
+        const wanted = new Map<string, number>();
+        for (const it of order.items) wanted.set(it.productId, (wanted.get(it.productId) ?? 0) + 1);
+        for (const [pid, qty] of wanted) {
+          const p = byId.get(pid);
+          if (!p || !p.active) throw new OrderError("Um dos abadás deste pedido não está mais à venda.");
+          if (p.stock != null && qty > p.stock - (activeMap.get(pid) ?? 0))
+            throw new OrderError(`"${p.name}" esgotou enquanto o pedido estava sem pagamento.`);
+        }
+
+        const candidates: Candidate[] = order.items.map((i) => ({ cpf: decryptCpf(i.ownerCpfEnc), name: i.ownerName, allowDuplicateName: i.ownerNameKey === null }));
+        const conflicts = await findConflicts(tx, order.eventId, candidates, order.id);
+        if (conflicts.size) throw new OrderError("Os dados de um dos donos já foram usados em outra compra enquanto o pedido estava sem pagamento.");
+
+        await tx.orderItem.updateMany({ where: { orderId: order.id }, data: { active: true } });
+        const updated = await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: "PENDING",
+            cancelledReason: null,
+            expiresAt: new Date(Date.now() + (opts.holdMinutes ?? HOLD_MINUTES) * 60_000),
+            // o link antigo venceu junto com a reserva: um novo é gerado ao pagar
+            mpInitPoint: null,
+            mpPreferenceId: null,
+            notes: appendNote(order.notes, "Pedido reativado: reserva renovada."),
+          },
+        });
+        return { order: updated, revived: true };
+      },
+      { timeout: 20_000, maxWait: 10_000 },
+    );
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
+      throw new OrderError("Os dados de um dos donos já foram usados em outra compra enquanto o pedido estava sem pagamento.");
+    throw e;
+  }
 }
 
 export type PaymentInfo = { paymentId: string; status: string; method?: string | null; amountCents?: number | null };

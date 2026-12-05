@@ -22,7 +22,7 @@ export default async function LinksPage() {
   await expireStaleOrders();
   const [links, pending, remote] = await Promise.all([
     db.paymentLink.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
-    db.order.findMany({ where: { status: "PENDING", mpInitPoint: { not: null }, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, take: 100, include: { items: { select: { id: true } } } }),
+    db.order.findMany({ where: { status: "PENDING", expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, take: 100, include: { items: { select: { id: true } } } }),
     listRemotePreferences(60),
   ]);
 
@@ -81,7 +81,7 @@ export default async function LinksPage() {
                     <td><Link className="font-extrabold text-blue underline" href={`/admin/pedidos/${o.id}`}>{orderCode(o.number)}</Link> <span className="text-xs text-muted">({o.items.length} abadá{o.items.length > 1 ? "s" : ""})</span></td>
                     <td>{o.buyerName}</td><td className="font-bold">{brl(o.totalCents)}</td><td className="whitespace-nowrap">{fmtDateTime(o.expiresAt)}</td>
                     <td className="flex flex-wrap gap-2">
-                      <CopyButton text={abs(o.mpInitPoint!)} />
+                      <CopyButton text={`${appUrl()}/pagar/${o.id}`} />
                       <form action={sendPaymentLinkAction}><input type="hidden" name="id" value={o.id} /><button className="btn btn-sm btn-gold">WhatsApp</button></form>
                     </td>
                   </tr>

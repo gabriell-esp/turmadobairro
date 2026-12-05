@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { User } from "@prisma/client";
 import { db } from "@/lib/db";
 import { assertPermission, can, getCurrentUser } from "@/lib/auth";
-import { OrderError, appendNote, markOrderPaid, releaseOrder } from "@/lib/orders";
+import { OrderError, appendNote, markOrderPaid, releaseOrder, reviveOrder } from "@/lib/orders";
 import { ensureCheckoutUrl, reconcileOrder, sendOrderConfirmation, sendPaymentLinkWhatsApp } from "@/lib/payments";
 import { retryMessage } from "@/lib/wpp";
 import { PAY_METHOD_LABEL, parsePayMethods } from "@/lib/mercadopago";
@@ -129,6 +129,22 @@ export async function newCheckoutLinkAction(formData: FormData) {
   }
   await audit(who(user), "order.new_link", "Order", id, { methods });
   back(id, "msg", `Novo link gerado (${PAY_METHOD_LABEL[methods]}).`);
+}
+
+/** Reserva vencida: reativa o pedido (confere estoque/CPF/nome), dá 24 h e gera um link novo. */
+export async function reviveOrderAction(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { user, order } = await staffOrder(id);
+  if (order.status !== "PENDING" && order.status !== "EXPIRED") back(id, "err", "Só pedidos que aguardavam pagamento podem ser reativados.");
+  try {
+    await reviveOrder(id, { holdMinutes: 1440, bypassFreeze: can(user, "orders.cancel") });
+    await ensureCheckoutUrl(id);
+  } catch (e) {
+    back(id, "err", e instanceof OrderError ? e.message : "Não foi possível reativar o pedido: " + (e instanceof Error ? e.message : ""));
+  }
+  await audit(who(user), "order.revive", "Order", id, { code: orderCode(order.number) });
+  revalidatePath(`/admin/pedidos/${id}`);
+  back(id, "msg", "Pedido reativado por 24 horas e link novo gerado. Envie o link de pagamento ao comprador.");
 }
 
 export async function resolveAttentionAction(formData: FormData) {

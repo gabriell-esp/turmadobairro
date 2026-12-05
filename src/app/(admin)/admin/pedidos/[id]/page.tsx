@@ -10,7 +10,7 @@ import { brl, fmtBirth, fmtDateTime, orderCode } from "@/lib/format";
 import { formatCpf, formatPhone, maskCpf } from "@/lib/validators";
 import {
   cancelOrderAction, markDeliveredAction, markPaidManualAction, newCheckoutLinkAction, reconcileOrderAction,
-  refundOrderAction, resendConfirmationAction, resolveAttentionAction, sendPaymentLinkAction,
+  refundOrderAction, resendConfirmationAction, resolveAttentionAction, reviveOrderAction, sendPaymentLinkAction,
 } from "@/app/actions/admin-orders";
 import { PAY_METHOD_LABEL, parsePayMethods } from "@/lib/mercadopago";
 import { shareLinkText } from "@/lib/messages";
@@ -46,8 +46,10 @@ export default async function PedidoAdmin({ params, searchParams }: { params: Pr
 
   const canEdit = can(user, "orders.edit") && (order.status === "PENDING" || (full && order.status === "PAID"));
   const canCancel = order.status === "PENDING" || (full && order.status === "PAID");
-  const payUrl = order.mpInitPoint ? (order.mpInitPoint.startsWith("http") ? order.mpInitPoint : `${appUrl()}${order.mpInitPoint}`) : null;
-  const shareText = payUrl ? shareLinkText(order, payUrl) : "";
+  // Link fixo do site: abre o pagamento (gera o do Mercado Pago de novo se o antigo venceu) e, com a reserva vencida, oferece reativar
+  const payUrl = `${appUrl()}/pagar/${order.id}`;
+  const shareText = shareLinkText(order, payUrl);
+  const expiredNow = order.status === "EXPIRED" || (order.status === "PENDING" && order.expiresAt < new Date());
 
   return (
     <>
@@ -70,7 +72,22 @@ export default async function PedidoAdmin({ params, searchParams }: { params: Pr
         </div>
       )}
 
-      {order.status === "PENDING" && (
+      {expiredNow && (
+        <div className="mb-6">
+          <Panel title="Reserva vencida">
+            <p className="text-sm">
+              {order.status === "EXPIRED" ? "Este pedido expirou sem pagamento" : "A reserva deste pedido venceu"} em {fmtDateTime(order.expiresAt)} e o link de pagamento antigo <strong>não funciona mais</strong>.
+              Reative para reservar os abadás de novo (se ainda estiverem livres) e gerar um link novo.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Act action={reviveOrderAction} id={order.id} label="Reativar pedido e gerar novo link" variant="btn-gold" />
+              <Act action={reconcileOrderAction} id={order.id} label="Verificar pagamento no MP" />
+            </div>
+          </Panel>
+        </div>
+      )}
+
+      {order.status === "PENDING" && !expiredNow && (
         <div className="mb-6">
           <Panel title="Link de pagamento">
             {payUrl ? (
@@ -190,7 +207,7 @@ export default async function PedidoAdmin({ params, searchParams }: { params: Pr
                 </div>
               )}
               {order.status === "PAID" && order.buyerPhone && <Act action={resendConfirmationAction} id={order.id} label="Reenviar confirmação (WhatsApp)" variant="btn-gold" />}
-              {order.status !== "PAID" && order.status !== "PENDING" && <Act action={reconcileOrderAction} id={order.id} label="Verificar pagamento no MP" />}
+              {order.status !== "PAID" && order.status !== "PENDING" && !expiredNow && <Act action={reconcileOrderAction} id={order.id} label="Verificar pagamento no MP" />}
 
               {canCancel && (
                 <form action={order.status === "PAID" ? refundOrderAction : cancelOrderAction} className="space-y-2 border-t-2 border-ink/10 pt-3">

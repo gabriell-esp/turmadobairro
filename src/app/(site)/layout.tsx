@@ -1,5 +1,6 @@
 import { SiteFooter, SiteHeader, WhatsAppFab } from "@/components/site-chrome";
 import { CookieBanner } from "@/components/client";
+import { PendingOrderBanner } from "@/components/pending-order-banner";
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -8,6 +9,7 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
         Ir para o conteúdo
       </a>
       <SiteHeader />
+      <PendingOrderBanner />
       <main id="conteudo">{children}</main>
       <SiteFooter />
       <WhatsAppFab />

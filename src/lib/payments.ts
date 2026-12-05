@@ -7,6 +7,7 @@ import { enqueueWhatsApp } from "./wpp";
 import { orderConfirmationText, paymentLinkText } from "./messages";
 import { getSettings } from "./settings";
 import { audit } from "./audit";
+import { appUrl } from "./request";
 
 const orderInclude = { items: { include: { product: true } }, event: true } as const;
 
@@ -55,11 +56,52 @@ export async function sendOrderConfirmation(orderId: string) {
   });
 }
 
+/**
+ * Endereço do site que sempre leva ao pagamento do pedido. É este o link que se manda ao comprador (e não o do
+ * Mercado Pago direto): se o link do Mercado Pago venceu, o site gera outro; se a reserva venceu, oferece reativar.
+ */
+export const payPageUrl = (orderId: string) => `${appUrl()}/pagar/${orderId}`;
+
 export async function sendPaymentLinkWhatsApp(orderId: string) {
   const order = await db.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
   if (!order.buyerPhone) throw new Error("Pedido sem telefone do comprador.");
-  const url = await ensureCheckoutUrl(orderId);
-  await enqueueWhatsApp({ orderId, kind: "PAYMENT_LINK", phone: order.buyerPhone, body: paymentLinkText(order, url) });
+  await ensureCheckoutUrl(orderId); // garante que o pagamento abre antes de mandar o link
+  await enqueueWhatsApp({ orderId, kind: "PAYMENT_LINK", phone: order.buyerPhone, body: paymentLinkText(order, payPageUrl(orderId)) });
+}
+
+export type PayResolution =
+  | { kind: "redirect"; url: string }
+  | { kind: "paid" }
+  | { kind: "expired" }
+  | { kind: "closed"; message: string }
+  | { kind: "error"; message: string };
+
+/** Decide o que acontece quando alguém abre /pagar/<pedido>. Não altera nada além de gerar o link se faltar. */
+export async function resolvePayment(orderId: string): Promise<PayResolution> {
+  const order = await db.order.findUnique({ where: { id: orderId }, select: { id: true, status: true, expiresAt: true } });
+  if (!order) return { kind: "closed", message: "Não encontramos este pedido." };
+  if (order.status === "PAID") return { kind: "paid" };
+  if (order.status === "CANCELLED" || order.status === "REFUNDED")
+    return { kind: "closed", message: "Este pedido foi cancelado. Faça uma nova compra na loja." };
+
+  const live = order.status === "PENDING" && order.expiresAt > new Date();
+  if (live) {
+    try {
+      return { kind: "redirect", url: await ensureCheckoutUrl(order.id) };
+    } catch (e) {
+      console.error("[pagar] falha ao abrir o pagamento", e);
+      return { kind: "error", message: "Não foi possível abrir o pagamento agora. Tente de novo em instantes." };
+    }
+  }
+  // Reserva vencida: antes de oferecer reativar, confere se o pagamento não entrou mesmo assim (webhook atrasado)
+  if (await isMpConfigured()) {
+    try {
+      if (await reconcileOrder(order.id)) return { kind: "paid" };
+    } catch (e) {
+      console.error("[pagar] conciliação falhou", e);
+    }
+  }
+  return { kind: "expired" };
 }
 
 /** Aplica o estado de um pagamento do MP ao pedido. Idempotente. */
