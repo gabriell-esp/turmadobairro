@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { getCurrentEvent } from "@/lib/event";
 import { brl } from "@/lib/format";
-import { SIZES } from "@/lib/validators";
+import { sortSizes } from "@/lib/validators";
 import { AdminTitle, Empty, Kpi, Panel } from "@/components/admin-ui";
 
 export const metadata: Metadata = { title: "Relatórios" };
@@ -51,7 +51,7 @@ export default async function RelatoriosPage({ searchParams }: { searchParams: P
 
       <Panel title="Grade de produção (para a confecção)" className="mb-6">
         {grid.size === 0 ? <Empty>Sem abadás ainda.</Empty> : [...grid.entries()].map(([name, m]) => {
-          const sizes = SIZES.filter((s) => m.has(s));
+          const sizes = sortSizes(m.keys());
           const tn = sizes.reduce((s, z) => s + m.get(z)!.n, 0); const tb = sizes.reduce((s, z) => s + m.get(z)!.b, 0);
           return (
             <div key={name} className="mb-5 overflow-x-auto">

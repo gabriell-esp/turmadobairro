@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { blindIndex, decrypt, encrypt, hashPassword, verifyPassword } from "@/lib/crypto";
 import { isMercadoPagoUrl, resolveBuyerPhone, ageOn, formatCpf, isFullName, isValidCpf, maskCpf, nameKey, normalizePhone, parseBirthDate, validatePassword } from "@/lib/validators";
-import { parsePriceCents } from "@/lib/validators";
+import { parsePriceCents, parseCustomSizes, sortSizes } from "@/lib/validators";
 import { isHexColor } from "@/components/shirt-art";
 import { excludedPaymentTypes, parsePayMethods, verifyWebhookSignature } from "@/lib/mercadopago";
 import { parseWppNumber } from "@/lib/wpp";
@@ -301,5 +301,19 @@ describe("contagem de camisas", () => {
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
     const filled = await buildShirtsPdf({ eventName: "Kerbfest Ipira 2027", tally: tallyShirts([it0({}), it0({ courtesy: true, babyLook: true, size: "GG" })]), generatedAt: "01/01/2027 10:00" });
     expect(filled.length).toBeGreaterThan(1500);
+  });
+});
+
+describe("tamanhos personalizados", () => {
+  it("lê tamanhos digitados, em maiúsculas e sem repetir", () => {
+    expect(parseCustomSizes("2, 4;6\n 8 , 4, g3 ,")).toEqual({ sizes: ["2", "4", "6", "8", "G3"] });
+    expect(parseCustomSizes("").sizes).toEqual([]);
+  });
+  it("recusa tamanho longo ou com caractere inválido", () => {
+    expect(parseCustomSizes("MUITO GRANDE DEMAIS").error).toMatch(/longo/);
+    expect(parseCustomSizes("G<script>").error).toMatch(/inv/);
+  });
+  it("ordena: padrão primeiro, depois números em ordem e texto", () => {
+    expect(sortSizes(["10", "XXG", "2", "G3", "M", "PP", "4"])).toEqual(["PP", "M", "XXG", "2", "4", "10", "G3"]);
   });
 });

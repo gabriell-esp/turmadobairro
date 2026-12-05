@@ -9,7 +9,7 @@ import { assertPermission } from "@/lib/auth";
 import { fromLocalInput, slugify, toLocalInput } from "@/lib/format";
 import { saveImage } from "@/lib/uploads";
 import { SETTING_DEFAULTS, setSetting, type SettingKey } from "@/lib/settings";
-import { SIZES, normalizePhone } from "@/lib/validators";
+import { MAX_SIZES_PER_PRODUCT, SIZES, normalizePhone, parseCustomSizes, sortSizes } from "@/lib/validators";
 import { audit } from "@/lib/audit";
 import { MP_KEYS, saveMpSecret, testMpConnection } from "@/lib/mercadopago";
 
@@ -38,8 +38,11 @@ export async function saveProductAction(formData: FormData) {
   });
   if (!parsed.success) go(path, "err", parsed.error.issues[0]?.message ?? "Dados inválidos.");
   const d = parsed.data!;
-  const sizes = SIZES.filter((s) => formData.get(`size_${s}`) === "on");
-  if (!sizes.length) go(path, "err", "Marque ao menos um tamanho.");
+  const custom = parseCustomSizes(String(formData.get("customSizes") ?? ""));
+  if (custom.error) go(path, "err", custom.error);
+  const sizes = sortSizes([...SIZES.filter((s) => formData.get(`size_${s}`) === "on"), ...custom.sizes]);
+  if (!sizes.length) go(path, "err", "Marque ou digite ao menos um tamanho.");
+  if (sizes.length > MAX_SIZES_PER_PRODUCT) go(path, "err", `No máximo ${MAX_SIZES_PER_PRODUCT} tamanhos por modelo.`);
   const stockRaw = String(formData.get("stock") ?? "").trim();
   const stock = stockRaw === "" ? null : Math.max(0, Math.floor(num(stockRaw)));
   if (stock !== null && !Number.isFinite(stock)) go(path, "err", "Estoque inválido.");

@@ -112,6 +112,34 @@ export function ageOn(birth: Date, ref = new Date()): number {
 export const SIZES = ["PP", "P", "M", "G", "GG", "XG", "XXG"] as const;
 export const BABY_LOOK_SIZES = ["PP", "P", "M", "G", "GG"] as const;
 
+/** Ordena tamanhos: os padrão (PP…XXG) primeiro, depois os personalizados (números em ordem crescente, depois texto). */
+export function sortSizes(list: Iterable<string>): string[] {
+  const std = (s: string) => (SIZES as readonly string[]).indexOf(s);
+  return [...list].sort((a, b) => {
+    const ia = std(a), ib = std(b);
+    if (ia >= 0 || ib >= 0) return ia >= 0 && ib >= 0 ? ia - ib : ia >= 0 ? -1 : 1;
+    return a.localeCompare(b, "pt-BR", { numeric: true });
+  });
+}
+
+export const MAX_SIZES_PER_PRODUCT = 24;
+
+/**
+ * Lê tamanhos digitados à mão ("2, 4, 6, 8", "G3; 48"). Aceita vírgula, ponto e vírgula ou quebra de linha.
+ * Cada tamanho: até 10 caracteres (letras, números, espaço, "-", "/", "."); fica em MAIÚSCULAS e sem repetir.
+ */
+export function parseCustomSizes(raw: string): { sizes: string[]; error?: string } {
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const s = part.trim().replace(/\s+/g, " ").toUpperCase();
+    if (!s) continue;
+    if (s.length > 10) return { sizes: [], error: `Tamanho "${s.slice(0, 12)}…" é longo demais (máx. 10 caracteres).` };
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} ./-]*$/u.test(s)) return { sizes: [], error: `Tamanho "${s}" tem caracteres inválidos. Use letras, números, espaço, "-" ou "/".` };
+    if (!out.includes(s)) out.push(s);
+  }
+  return { sizes: out };
+}
+
 const COMMON_PASSWORDS = new Set([
   "senha12345", "senha123456", "senha@12345", "password123", "password1234", "abc1234567", "qwerty1234", "qwerty12345",
   "123456789a", "1234567890a", "a123456789", "a1234567890", "brasil1234", "brasil12345", "turmadobairro1", "turma12345",

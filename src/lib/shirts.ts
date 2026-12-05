@@ -1,4 +1,4 @@
-import { SIZES } from "./validators";
+import { sortSizes } from "./validators";
 
 /** Um abadá ativo, já com o status do pedido a que pertence. */
 export type ShirtItem = {
@@ -61,14 +61,10 @@ export function tallyShirts(items: ShirtItem[]): ShirtTally {
     if (!p.normal[it.size]) p.normal[it.size] = empty();
     if (!p.baby[it.size]) p.baby[it.size] = empty();
   }
-  const order = (s: string) => {
-    const i = (SIZES as readonly string[]).indexOf(s);
-    return i < 0 ? 999 : i;
-  };
   const products = [...byProduct.values()].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   let grand = empty();
   for (const p of products) {
-    p.sizes = [...new Set([...Object.keys(p.normal), ...Object.keys(p.baby)])].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+    p.sizes = sortSizes(new Set([...Object.keys(p.normal), ...Object.keys(p.baby)]));
     for (const s of p.sizes) {
       p.totalNormal = sum(p.totalNormal, p.normal[s]);
       p.totalBaby = sum(p.totalBaby, p.baby[s]);

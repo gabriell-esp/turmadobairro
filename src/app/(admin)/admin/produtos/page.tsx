@@ -70,6 +70,12 @@ function ProductForm({ product, events }: { product?: Product; events: Event[] }
         <div className="flex flex-wrap gap-3">
           {SIZES.map((s) => <label key={s} className="flex items-center gap-1.5 font-bold"><input type="checkbox" name={`size_${s}`} defaultChecked={p ? p.sizes.includes(s) : s !== "XXG"} className="h-4 w-4 accent-red" /> {s}</label>)}
         </div>
+        <div className="field mt-3 max-w-xl">
+          <label htmlFor={`customSizes-${p?.id ?? "novo"}`}>Outros tamanhos (separe por vírgula)</label>
+          <input id={`customSizes-${p?.id ?? "novo"}`} name="customSizes" className="input" maxLength={200} placeholder="Ex.: 2, 4, 6, 8, 10, 12, 14 ou G3, G4"
+            defaultValue={p ? p.sizes.filter((s) => !(SIZES as readonly string[]).includes(s)).join(", ") : ""} />
+          <p className="hint">Use para tamanhos infantis, numéricos ou extras. Para tirar um, apague-o daqui. Baby Look continua só de PP a GG.</p>
+        </div>
       </fieldset>
       <ShirtDesigner currentImageUrl={p?.imageUrl} color={p?.shirtColor} stripe={p?.stripeColor} />
       <div className="flex flex-col justify-end gap-2 sm:col-span-2 lg:col-span-3">
