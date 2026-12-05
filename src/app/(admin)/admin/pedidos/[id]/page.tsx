@@ -119,25 +119,25 @@ export default async function PedidoAdmin({ params, searchParams }: { params: Pr
         <div className="space-y-6">
           <Panel title="Abadás" action={full && (revealCpf ? <Link href={`/admin/pedidos/${order.id}`} className="text-sm font-bold text-blue underline">Ocultar CPF</Link> : <Link href={`/admin/pedidos/${order.id}?cpf=1`} className="text-sm font-bold text-blue underline">Revelar CPF (auditado)</Link>)}>
             <div className="overflow-x-auto">
-              <table className="table">
+              <table className="table table-cards">
                 <thead><tr><th>Dono</th><th>CPF</th><th>Nasc.</th><th>Tam.</th><th>Valor</th><th>Entrega</th></tr></thead>
                 <tbody>
                   {order.items.map((i) => {
                     const cpf = decryptCpf(i.ownerCpfEnc);
                     return (
                       <tr key={i.id}>
-                        <td><span className="font-bold">{i.ownerName}</span><br /><span className="text-xs text-muted">{i.product.name}{i.guardianName ? ` · resp.: ${i.guardianName}` : ""}{i.courtesy ? ` · cortesia de ${i.sponsorName ?? "patrocinador"}` : ""}{i.ownerNameKey === null ? " · homônimo liberado" : ""}</span></td>
-                        <td className="whitespace-nowrap">{cpf ? (revealCpf ? formatCpf(cpf) : maskCpf(cpf)) : "—"}</td>
-                        <td className="whitespace-nowrap">{fmtBirth(i.ownerBirthDate)}</td>
-                        <td>{i.size}{i.babyLook ? " · BL" : ""}</td>
-                        <td className="whitespace-nowrap font-bold">{i.courtesy ? <span className="badge badge-green">Cortesia</span> : brl(i.priceCents)}</td>
-                        <td>
+                        <td className="cell-block"><span className="font-bold text-base">{i.ownerName}</span><br /><span className="text-xs text-muted">{i.product.name}{i.guardianName ? ` · resp.: ${i.guardianName}` : ""}{i.courtesy ? ` · cortesia de ${i.sponsorName ?? "patrocinador"}` : ""}{i.ownerNameKey === null ? " · homônimo liberado" : ""}</span></td>
+                        <td data-label="CPF" className="whitespace-nowrap">{cpf ? (revealCpf ? formatCpf(cpf) : maskCpf(cpf)) : "—"}</td>
+                        <td data-label="Nasc." className="whitespace-nowrap">{fmtBirth(i.ownerBirthDate)}</td>
+                        <td data-label="Tamanho">{i.size}{i.babyLook ? " · BL" : ""}</td>
+                        <td data-label="Valor" className="whitespace-nowrap font-bold">{i.courtesy ? <span className="badge badge-green">Cortesia</span> : brl(i.priceCents)}</td>
+                        <td className="cell-block">
                           {order.status === "PAID" ? (
-                            <form action={markDeliveredAction}>
+                            <form action={markDeliveredAction} className="max-sm:mt-1">
                               <input type="hidden" name="itemId" value={i.id} />
                               <input type="hidden" name="returnTo" value={`/admin/pedidos/${order.id}`} />
                               <input type="hidden" name="deliver" value={i.deliveredAt ? "0" : "1"} />
-                              {i.deliveredAt ? <button className="badge badge-green" title="Desfazer">Entregue {fmtDateTime(i.deliveredAt)} ✕</button> : <button className="btn btn-sm btn-gold">Entregar</button>}
+                              {i.deliveredAt ? <button className="badge badge-green max-sm:w-full max-sm:justify-center max-sm:py-2" title="Desfazer">Entregue {fmtDateTime(i.deliveredAt)} ✕</button> : <button className="btn btn-sm btn-gold max-sm:w-full">Entregar</button>}
                             </form>
                           ) : <span className="text-muted">—</span>}
                         </td>

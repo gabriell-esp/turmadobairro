@@ -48,3 +48,26 @@ export function deltaPct(cur: number, prev: number): number | null {
   if (prev <= 0) return null;
   return Math.round(((cur - prev) / prev) * 100);
 }
+
+/** Chave de comparação de nomes de patrocinador (sem acento, sem diferença de maiúscula/espaço). */
+const sponsorKey = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Nomes distintos dos patrocinadores cadastrados: os da edição atual e, à parte, os de outros anos. */
+export function splitSponsorNames(rows: { name: string; year: number }[], year?: number | null): { current: string[]; other: string[] } {
+  const cur = new Map<string, string>();
+  const oth = new Map<string, string>();
+  for (const r of rows) {
+    const k = sponsorKey(r.name);
+    if (!k) continue;
+    (year != null && r.year === year ? cur : oth).set(k, r.name.trim().replace(/\s+/g, " "));
+  }
+  for (const k of cur.keys()) oth.delete(k); // quem já está na edição atual não repete em "outros anos"
+  const sort = (m: Map<string, string>) => [...m.values()].sort((x, y) => x.localeCompare(y, "pt-BR"));
+  return { current: sort(cur), other: sort(oth) };
+}
+
+/** Acha, entre os cadastrados, o nome que corresponde ao informado (ignora acento e maiúscula). */
+export function matchSponsorName(names: string[], typed: string): string | null {
+  const k = sponsorKey(typed);
+  return k ? (names.find((n) => sponsorKey(n) === k)?.trim() ?? null) : null;
+}

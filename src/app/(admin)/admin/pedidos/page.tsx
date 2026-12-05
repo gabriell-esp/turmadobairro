@@ -44,8 +44,8 @@ export default async function PedidosAdmin({ searchParams }: { searchParams: Pro
         {full ? "Todos os pedidos do site e das vendas manuais." : "Pedidos criados por você."}
       </AdminTitle>
 
-      <form className="card-flat mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5" role="search">
-        <div className="lg:col-span-2">
+      <form className="card-flat mb-4 grid grid-cols-2 gap-3 p-4 lg:grid-cols-5" role="search">
+        <div className="col-span-2">
           <label htmlFor="q" className="label">Buscar</label>
           <input id="q" name="q" defaultValue={sp.q} placeholder="Código, nome, CPF, WhatsApp ou e-mail" className="input" />
         </div>
@@ -63,7 +63,7 @@ export default async function PedidosAdmin({ searchParams }: { searchParams: Pro
           </select>
         </div>
         {full && (
-          <div>
+          <div className="col-span-2 sm:col-span-1">
             <label htmlFor="seller" className="label">Vendedor</label>
             <select id="seller" name="seller" defaultValue={sp.seller ?? ""} className="input">
               <option value="">Todos</option>
@@ -71,7 +71,7 @@ export default async function PedidosAdmin({ searchParams }: { searchParams: Pro
             </select>
           </div>
         )}
-        <div className="flex items-end gap-2 lg:col-span-5">
+        <div className="col-span-2 flex items-end gap-2 lg:col-span-5">
           <button className="btn btn-sm btn-blue">Filtrar</button>
           <Link href="/admin/pedidos" className="btn btn-sm btn-white">Limpar</Link>
           {sp.atencao && <span className="badge badge-red">Somente pendências</span>}
@@ -80,21 +80,21 @@ export default async function PedidosAdmin({ searchParams }: { searchParams: Pro
 
       {orders.length === 0 ? <Empty>Nenhum pedido encontrado.</Empty> : (
         <div className="card-flat overflow-x-auto">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Pedido</th><th>Comprador</th><th>Abadás</th><th>Total</th><th>Status</th><th>Origem</th><th>Criado em</th></tr></thead>
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id}>
-                  <td className="whitespace-nowrap">
+                  <td className="cell-title whitespace-nowrap">
                     <Link href={`/admin/pedidos/${o.id}`} className="font-extrabold text-blue underline">{orderCode(o.number)}</Link>
                     {o.needsAttention && <span className="badge badge-red ml-2">Atenção</span>}
                   </td>
-                  <td>{o.buyerName}</td>
-                  <td>{o.items.length}</td>
-                  <td className="font-bold">{brl(o.totalCents)}</td>
-                  <td><StatusBadge status={o.status} /></td>
-                  <td className="text-xs">{o.source === "SELLER" ? `Manual${o.seller ? ` · ${o.seller.name.split(" ")[0]}` : ""}` : "Site"}</td>
-                  <td className="whitespace-nowrap text-muted">{fmtDateTime(o.createdAt)}</td>
+                  <td data-label="Comprador">{o.buyerName}</td>
+                  <td data-label="Abadás">{o.items.length}</td>
+                  <td data-label="Total" className="font-bold">{brl(o.totalCents)}</td>
+                  <td data-label="Status"><StatusBadge status={o.status} /></td>
+                  <td data-label="Origem" className="text-xs">{o.source === "SELLER" ? `Manual${o.seller ? ` · ${o.seller.name.split(" ")[0]}` : ""}` : "Site"}</td>
+                  <td data-label="Criado em" className="whitespace-nowrap text-muted">{fmtDateTime(o.createdAt)}</td>
                 </tr>
               ))}
             </tbody>

@@ -49,16 +49,16 @@ export default async function LinksPage() {
       <Panel title="Links criados" className="mb-6">
         {links.length === 0 ? <Empty>Nenhum link criado ainda.</Empty> : (
           <div className="overflow-x-auto">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Título</th><th>Valor</th><th>Pagamentos</th><th>Criado</th><th>Ações</th></tr></thead>
               <tbody>
                 {links.map((l) => (
                   <tr key={l.id} className={l.active ? "" : "opacity-50"}>
-                    <td><span className="font-bold">{l.title}</span>{l.external && <span className="badge badge-gray ml-2">externo</span>}{!l.active && <span className="badge badge-red ml-2">desativado</span>}{l.expiresAt && <span className="block text-xs text-muted">expira {fmtDateTime(l.expiresAt)}</span>}</td>
-                    <td>{l.amountCents ? brl(l.amountCents) : "—"}</td>
-                    <td>{paidMap.get(l.id) ? `${paidMap.get(l.id)!.count} · ${brl(paidMap.get(l.id)!.total)}` : "—"}</td>
-                    <td className="whitespace-nowrap text-muted">{fmtDateTime(l.createdAt)}</td>
-                    <td className="flex flex-wrap gap-2">
+                    <td className="cell-block"><span className="font-bold text-base">{l.title}</span>{l.external && <span className="badge badge-gray ml-2">externo</span>}{!l.active && <span className="badge badge-red ml-2">desativado</span>}{l.expiresAt && <span className="block text-xs text-muted">expira {fmtDateTime(l.expiresAt)}</span>}</td>
+                    <td data-label="Valor">{l.amountCents ? brl(l.amountCents) : "—"}</td>
+                    <td data-label="Pagamentos">{paidMap.get(l.id) ? `${paidMap.get(l.id)!.count} · ${brl(paidMap.get(l.id)!.total)}` : "—"}</td>
+                    <td data-label="Criado" className="whitespace-nowrap text-muted">{fmtDateTime(l.createdAt)}</td>
+                    <td className="cell-block flex flex-wrap gap-2 max-sm:!flex max-sm:pt-2">
                       <CopyButton text={abs(l.url)} />
                       <form action={toggleLinkAction}><input type="hidden" name="id" value={l.id} /><button className="btn btn-sm btn-ghost">{l.active ? "Desativar" : "Ativar"}</button></form>
                     </td>
@@ -73,14 +73,14 @@ export default async function LinksPage() {
       <Panel title="Cobranças de pedidos aguardando pagamento" className="mb-6">
         {pending.length === 0 ? <Empty>Nenhum pedido aguardando pagamento.</Empty> : (
           <div className="overflow-x-auto">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Pedido</th><th>Comprador</th><th>Total</th><th>Reservado até</th><th>Ações</th></tr></thead>
               <tbody>
                 {pending.map((o) => (
                   <tr key={o.id}>
-                    <td><Link className="font-extrabold text-blue underline" href={`/admin/pedidos/${o.id}`}>{orderCode(o.number)}</Link> <span className="text-xs text-muted">({o.items.length} abadá{o.items.length > 1 ? "s" : ""})</span></td>
-                    <td>{o.buyerName}</td><td className="font-bold">{brl(o.totalCents)}</td><td className="whitespace-nowrap">{fmtDateTime(o.expiresAt)}</td>
-                    <td className="flex flex-wrap gap-2">
+                    <td className="cell-block"><Link className="font-extrabold text-blue underline" href={`/admin/pedidos/${o.id}`}>{orderCode(o.number)}</Link> <span className="text-xs text-muted">({o.items.length} abadá{o.items.length > 1 ? "s" : ""})</span></td>
+                    <td data-label="Comprador">{o.buyerName}</td><td data-label="Total" className="font-bold">{brl(o.totalCents)}</td><td data-label="Reservado até" className="whitespace-nowrap">{fmtDateTime(o.expiresAt)}</td>
+                    <td className="cell-block flex flex-wrap gap-2 max-sm:!flex max-sm:pt-2">
                       <CopyButton text={`${appUrl()}/pagar/${o.id}`} />
                       <form action={sendPaymentLinkAction}><input type="hidden" name="id" value={o.id} /><button className="btn btn-sm btn-gold">WhatsApp</button></form>
                     </td>

@@ -185,14 +185,14 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       {extra}
       <Panel title="Pedidos recentes" className="mt-6" action={<Link href="/admin/pedidos" className="text-sm font-bold text-blue underline">Ver todos</Link>}>
         <div className="overflow-x-auto">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Pedido</th><th>Comprador</th><th>Abadás</th><th>Total</th><th>Status</th><th>Quando</th></tr></thead>
             <tbody>
               {recent.map((o) => (
                 <tr key={o.id}>
-                  <td><Link href={`/admin/pedidos/${o.id}`} className="font-extrabold text-blue underline">{orderCode(o.number)}</Link></td>
-                  <td>{o.buyerName}</td><td>{o.items.length}</td><td className="font-bold">{brl(o.totalCents)}</td>
-                  <td><StatusBadge status={o.status} /></td><td className="whitespace-nowrap text-muted">{fmtDateTime(o.createdAt)}</td>
+                  <td className="cell-title"><Link href={`/admin/pedidos/${o.id}`} className="font-extrabold text-blue underline">{orderCode(o.number)}</Link></td>
+                  <td data-label="Comprador">{o.buyerName}</td><td data-label="Abadás">{o.items.length}</td><td data-label="Total" className="font-bold">{brl(o.totalCents)}</td>
+                  <td data-label="Status"><StatusBadge status={o.status} /></td><td data-label="Quando" className="whitespace-nowrap text-muted">{fmtDateTime(o.createdAt)}</td>
                 </tr>
               ))}
               {!recent.length && <tr><td colSpan={6} className="text-center text-muted">Sem pedidos ainda.</td></tr>}
@@ -206,5 +206,5 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
 
 function Alert({ tone, children }: { tone: "info" | "warn" | "error"; children: React.ReactNode }) {
   const cls = tone === "error" ? "alert-error" : tone === "warn" ? "alert-info !border-[#c9961a] !bg-[#fff8e0] !text-[#6a4a00]" : "alert-info";
-  return <div role="status" className={`alert ${cls} flex items-start gap-2 text-sm`}><AlertTriangle size={16} className="mt-0.5 shrink-0" />{children}</div>;
+  return <div role="status" className={`alert ${cls} flex items-start gap-2 text-sm`}><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span className="min-w-0">{children}</span></div>;
 }

@@ -6,7 +6,7 @@ import { parsePriceCents, parseCustomSizes, sortSizes } from "@/lib/validators";
 import { isHexColor } from "@/components/shirt-art";
 import { excludedPaymentTypes, parsePayMethods, verifyWebhookSignature } from "@/lib/mercadopago";
 import { parseWppNumber } from "@/lib/wpp";
-import { LOGO_PLACEMENTS, centsToInput, deltaPct, placementLabel, summarize } from "@/lib/sponsors";
+import { LOGO_PLACEMENTS, centsToInput, deltaPct, matchSponsorName, placementLabel, splitSponsorNames, summarize } from "@/lib/sponsors";
 import { csvCell } from "@/lib/csv";
 import { bpsToPercentText, feeForSubtotal, parseFeeBps } from "@/lib/fees";
 import { tallyShirts, type ShirtItem } from "@/lib/shirts";
@@ -315,5 +315,22 @@ describe("tamanhos personalizados", () => {
   });
   it("ordena: padrão primeiro, depois números em ordem e texto", () => {
     expect(sortSizes(["10", "XXG", "2", "G3", "M", "PP", "4"])).toEqual(["PP", "M", "XXG", "2", "4", "10", "G3"]);
+  });
+});
+
+describe("patrocinadores na cortesia", () => {
+  const rows = [
+    { name: "Mercado Central", year: 2027 }, { name: "Padaria Sol", year: 2026 }, { name: "mercado  central", year: 2026 },
+    { name: "Açougue Boi", year: 2027 }, { name: "Padaria Sol", year: 2027 }, { name: "Loja Velha", year: 2025 },
+  ];
+  it("separa a edição atual dos outros anos, sem repetir", () => {
+    expect(splitSponsorNames(rows, 2027)).toEqual({ current: ["Açougue Boi", "Mercado Central", "Padaria Sol"], other: ["Loja Velha"] });
+    expect(splitSponsorNames(rows, null).current).toEqual([]);
+  });
+  it("acha o nome cadastrado ignorando acento e maiúscula", () => {
+    const names = rows.map((r) => r.name);
+    expect(matchSponsorName(names, "acougue  BOI")).toBe("Açougue Boi");
+    expect(matchSponsorName(names, "Outro")).toBeNull();
+    expect(matchSponsorName(names, "  ")).toBeNull();
   });
 });

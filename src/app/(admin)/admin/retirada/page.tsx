@@ -118,7 +118,7 @@ export default async function Retirada({ searchParams }: { searchParams: Promise
             {all.length} {all.length === 1 ? "abadá" : "abadás"} · ordem alfabética · mostrando {(current - 1) * PER_PAGE + 1}–{(current - 1) * PER_PAGE + items.length}
           </p>
           <div className="card-flat overflow-x-auto">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Dono do abadá</th><th>CPF</th><th>Modelo / tamanho</th><th>Pedido</th><th>Entrega</th></tr></thead>
               <tbody>
                 {items.map((i, idx) => {
@@ -131,21 +131,21 @@ export default async function Retirada({ searchParams }: { searchParams: Promise
                       </tr>
                     ),
                     <tr key={i.id} className={i.deliveredAt ? "bg-[#f3fbf4]" : ""}>
-                      <td className="font-bold">{i.ownerName}</td>
-                      <td className="whitespace-nowrap">{maskCpf(decryptCpf(i.ownerCpfEnc))}</td>
-                      <td>{i.product.name} · <strong>{i.size}</strong>{i.babyLook ? " · Baby Look" : ""}</td>
-                      <td>
+                      <td className="cell-title font-bold">{i.ownerName}</td>
+                      <td data-label="CPF" className="whitespace-nowrap">{maskCpf(decryptCpf(i.ownerCpfEnc))}</td>
+                      <td data-label="Modelo">{i.product.name} · <strong>{i.size}</strong>{i.babyLook ? " · Baby Look" : ""}</td>
+                      <td data-label="Pedido">
                         <Link href={`/admin/pedidos/${i.orderId}`} className="font-bold text-blue underline">{orderCode(i.order.number)}</Link>
                         {i.order.paymentMethod?.includes("por fora") && <span className="badge badge-yellow ml-1">por fora</span>}
                       </td>
-                      <td>
-                        <form action={markDeliveredAction}>
+                      <td className="cell-block">
+                        <form action={markDeliveredAction} className="max-sm:mt-1">
                           <input type="hidden" name="itemId" value={i.id} />
                           <input type="hidden" name="returnTo" value={returnTo} />
                           <input type="hidden" name="deliver" value={i.deliveredAt ? "0" : "1"} />
                           {i.deliveredAt
-                            ? <button className="badge badge-green" title="Desfazer entrega">Entregue {fmtDateTime(i.deliveredAt)} ✕</button>
-                            : <button className="btn btn-sm btn-gold">Entregar</button>}
+                            ? <button className="badge badge-green max-sm:w-full max-sm:justify-center max-sm:py-2" title="Desfazer entrega">Entregue {fmtDateTime(i.deliveredAt)} ✕</button>
+                            : <button className="btn btn-sm btn-gold max-sm:w-full">Entregar</button>}
                         </form>
                       </td>
                     </tr>,

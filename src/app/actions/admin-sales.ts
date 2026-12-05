@@ -9,6 +9,7 @@ import { ensureCheckoutUrl } from "@/lib/payments";
 import { parsePayMethods } from "@/lib/mercadopago";
 import { manualOwnerSchema, fieldErrorsFrom } from "@/lib/schemas";
 import { cleanName, parseBirthDate, parsePriceCents } from "@/lib/validators";
+import { matchSponsorName } from "@/lib/sponsors";
 import { rateLimit } from "@/lib/rate-limit";
 import { isSalesOpen } from "@/lib/settings";
 import { audit } from "@/lib/audit";
@@ -52,6 +53,7 @@ export async function createManualSaleAction(_: FormState, formData: FormData): 
   const items: ItemInput[] = [];
   const rowIndex: number[] = [];
   const organizer = can(user, "orders.all");
+  const registeredSponsors = (await db.sponsorship.findMany({ select: { name: true } })).map((s) => s.name);
   for (let i = 0; i < count; i++) {
     const g = (k: string) => formData.get(`i${i}_${k}`);
     if (g("productId") == null) continue; // linha removida
@@ -65,9 +67,10 @@ export async function createManualSaleAction(_: FormState, formData: FormData): 
     }
     const d = parsed.data;
     const courtesy = g("courtesy") === "on";
-    const sponsorName = cleanName(String(g("sponsor") ?? ""));
-    if (courtesy && sponsorName.length < 2) {
-      errors[`i${i}_sponsor`] = "Informe o nome do patrocinador desta cortesia.";
+    // O patrocinador vem da lista da aba Patrocínios; grava o nome exatamente como está cadastrado.
+    const sponsorName = courtesy ? matchSponsorName(registeredSponsors, String(g("sponsor") ?? "")) ?? "" : "";
+    if (courtesy && !sponsorName) {
+      errors[`i${i}_sponsor`] = "Escolha o patrocinador desta cortesia na lista (cadastre em Patrocínios).";
       continue;
     }
     const priceRaw = String(g("price") ?? "").trim();

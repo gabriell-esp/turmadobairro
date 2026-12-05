@@ -48,7 +48,7 @@ const EXTERNAL_OPTIONS = [
   { v: "OTHER", t: "Outro meio", d: "Descreva na observação" },
 ] as const;
 
-export function ManualSaleForm({ products, organizer, canExternal, initialMode, feeBps }: { products: SaleProduct[]; organizer: boolean; canExternal: boolean; initialMode?: "LINK" | "EXTERNAL"; feeBps: number }) {
+export function ManualSaleForm({ products, organizer, canExternal, initialMode, feeBps, sponsors }: { products: SaleProduct[]; organizer: boolean; canExternal: boolean; initialMode?: "LINK" | "EXTERNAL"; feeBps: number; sponsors: { current: string[]; other: string[] } }) {
   const [state, action] = useActionState(createManualSaleAction, null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [lines, setLines] = useState<Line[]>([]);
@@ -116,7 +116,7 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
     lines.forEach((l) => {
       const p: Record<string, string> = {};
       if (l.ownerName.trim().split(/\s+/).filter(Boolean).length < 2) p.ownerName = "Informe nome e sobrenome.";
-      if (l.courtesy && l.sponsor.trim().length < 2) p.sponsor = "Informe o nome do patrocinador desta cortesia.";
+      if (l.courtesy && l.sponsor.trim().length < 2) p.sponsor = "Escolha o patrocinador desta cortesia.";
       const birth = parseBirthDate(l.ownerBirthDate);
       if (l.ownerBirthDate.trim() && !birth) p.ownerBirthDate = "Data de nascimento inválida.";
       if (!l.size) p.size = "Escolha o tamanho.";
@@ -196,7 +196,7 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
                 className={`flex items-center gap-2 rounded-full border-2 px-3 py-1.5 text-sm font-extrabold ${current ? "border-ink bg-navy text-white" : done ? "border-[#1c8b3c] bg-[#e7f6ea] text-[#0f5a25]" : "border-ink/20 bg-white text-muted"}`}
               >
                 <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${current ? "bg-gold text-ink" : done ? "bg-[#1c8b3c] text-white" : "bg-ink/10"}`}>{done ? "✓" : n}</span>
-                {label}
+                <span className={current ? "" : "hidden sm:inline"}>{label}</span>
               </button>
             </li>
           );
@@ -207,7 +207,17 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
       {stepError && <div role="alert" className="alert alert-error">{stepError}</div>}
 
       {/* ───────── PASSO 1: escolher produtos ───────── */}
-      <div hidden={step !== 1}>
+      <div hidden={step !== 1} className={lines.length > 0 ? "pb-24 lg:pb-0" : ""}>
+        {/* celular: barra fixa com o total e o botão de continuar, sem precisar rolar até o resumo */}
+        {lines.length > 0 && (
+          <div className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t-2 border-ink bg-white p-3 shadow-[0_-4px_12px_rgb(0_0_0/.12)] lg:hidden">
+            <div className="leading-tight">
+              <p className="text-xs font-bold text-muted">{lines.length} {lines.length === 1 ? "abadá" : "abadás"}</p>
+              <p className="h-display text-3xl text-red">{brl(total)}</p>
+            </div>
+            <button type="button" className="btn btn-red" onClick={() => goTo(2)}>Continuar →</button>
+          </div>
+        )}
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <section aria-labelledby="s1-title">
             <h2 id="s1-title" className="h-display text-3xl text-navy">1. O que vai ser vendido?</h2>
@@ -218,17 +228,17 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
                 const max = limitOf(p);
                 const full = qty >= max || lines.length >= MAX_LINES;
                 return (
-                  <article key={p.id} className={`card-flat flex flex-col overflow-hidden ${qty ? "!border-2 !border-[#1c8b3c]" : ""}`}>
-                    <div className="bg-rauten relative grid h-36 place-items-center border-b border-ink/20">
-                      {p.lotName && <span className="badge badge-yellow absolute left-2 top-2 !border-ink !text-ink">{p.lotName}</span>}
+                  <article key={p.id} className={`card-flat flex flex-row overflow-hidden sm:flex-col ${qty ? "!border-2 !border-[#1c8b3c]" : ""}`}>
+                    <div className="bg-rauten relative grid w-28 shrink-0 place-items-center border-r border-ink/20 sm:h-36 sm:w-auto sm:border-b sm:border-r-0">
+                      {p.lotName && <span className="badge badge-yellow absolute left-1 top-1 !border-ink !px-1.5 !text-[.65rem] !text-ink sm:left-2 sm:top-2 sm:!px-2.5 sm:!text-xs">{p.lotName}</span>}
                       {p.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={p.imageUrl} alt={p.name} className="h-28 w-auto object-contain" />
+                        <img src={p.imageUrl} alt={p.name} className="h-20 w-auto object-contain sm:h-28" />
                       ) : (
-                        <ShirtArt color={p.shirtColor} stripe={p.stripeColor} className="h-28 w-auto" />
+                        <ShirtArt color={p.shirtColor} stripe={p.stripeColor} className="h-20 w-auto sm:h-28" />
                       )}
                     </div>
-                    <div className="flex flex-1 flex-col gap-2 p-4">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2 p-3 sm:p-4">
                       <h3 className="h-display text-2xl text-navy">{p.name}</h3>
                       {p.description && <p className="line-clamp-2 text-xs text-muted">{p.description}</p>}
                       <p className="text-xs font-bold text-muted">Tamanhos {p.sizes.join(" · ")}{p.allowBabyLook ? " · Baby Look" : ""}{p.remaining !== null ? ` · restam ${p.remaining}` : ""}</p>
@@ -238,9 +248,9 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
                           <button type="button" className="btn btn-red w-full" onClick={() => addLine(p)} disabled={full}>+ Adicionar</button>
                         ) : (
                           <div className="flex w-full items-center justify-between rounded-xl border-2 border-ink bg-white p-1">
-                            <button type="button" aria-label={`Tirar um ${p.name}`} className="btn btn-sm btn-white !min-h-9 !w-10 !px-0" onClick={() => removeLastOf(p.id)}>−</button>
+                            <button type="button" aria-label={`Tirar um ${p.name}`} className="btn btn-sm btn-white !w-12 !px-0" onClick={() => removeLastOf(p.id)}>−</button>
                             <span className="h-display text-2xl" aria-live="polite">{qty}</span>
-                            <button type="button" aria-label={`Adicionar mais um ${p.name}`} className="btn btn-sm btn-red !min-h-9 !w-10 !px-0" onClick={() => addLine(p)} disabled={full}>+</button>
+                            <button type="button" aria-label={`Adicionar mais um ${p.name}`} className="btn btn-sm btn-red !w-12 !px-0" onClick={() => addLine(p)} disabled={full}>+</button>
                           </div>
                         )}
                       </div>
@@ -356,7 +366,7 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
                   <p className="label" id={`sz${k}`}>Tamanho</p>
                   <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby={`sz${k}`}>
                     {p.sizes.map((s) => (
-                      <label key={s} className={`cursor-pointer rounded-lg border-2 px-3 py-1.5 text-sm font-extrabold ${l.size === s ? "border-ink bg-navy text-white" : "border-ink/30 bg-white"}`}>
+                      <label key={s} className={`grid min-h-11 min-w-12 cursor-pointer place-items-center rounded-lg border-2 px-3.5 py-1.5 text-base font-extrabold ${l.size === s ? "border-ink bg-navy text-white" : "border-ink/30 bg-white"}`}>
                         <input type="radio" className="sr-only" name={`i${k}_size`} value={s} checked={l.size === s} onChange={() => update(k, { size: s, babyLook: l.babyLook && (BABY_LOOK_SIZES as readonly string[]).includes(s) })} />
                         {s}
                       </label>
@@ -387,10 +397,22 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
                 </label>
                 {l.courtesy && (
                   <div className="mt-2">
-                    <Field id={`sp${k}`} label="Nome do patrocinador" error={err("sponsor")}>
-                      <input id={`sp${k}`} name={`i${k}_sponsor`} className="input" maxLength={120} autoComplete="off" placeholder="Ex.: Mercado Central" value={l.sponsor} onChange={(ev) => update(k, { sponsor: ev.target.value })} aria-invalid={!!err("sponsor") || undefined} />
+                    <Field id={`sp${k}`} label="Patrocinador" error={err("sponsor")}>
+                      {sponsors.current.length + sponsors.other.length === 0 ? (
+                        <p className="alert alert-info text-sm">Nenhum patrocinador cadastrado. Cadastre em <a href="/admin/patrocinios" className="font-bold underline">Patrocínios</a> e volte aqui.</p>
+                      ) : (
+                        <select id={`sp${k}`} name={`i${k}_sponsor`} className="input" value={l.sponsor} onChange={(ev) => update(k, { sponsor: ev.target.value })} aria-invalid={!!err("sponsor") || undefined}>
+                          <option value="">Escolha o patrocinador…</option>
+                          {sponsors.current.length > 0 && (
+                            <optgroup label="Patrocinadores desta edição">{sponsors.current.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>
+                          )}
+                          {sponsors.other.length > 0 && (
+                            <optgroup label="Outros anos">{sponsors.other.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>
+                          )}
+                        </select>
+                      )}
                     </Field>
-                    <p className="mt-1 text-xs text-muted">Não entra no valor nem no faturamento, mas conta na lista de camisas a pedir.</p>
+                    <p className="mt-1 text-xs text-muted">Lista da aba Patrocínios. Não entra no valor nem no faturamento, mas conta na lista de camisas a pedir.</p>
                   </div>
                 )}
               </div>
@@ -411,9 +433,9 @@ export function ManualSaleForm({ products, organizer, canExternal, initialMode, 
             </section>
           );
         })}
-        <div className="flex flex-wrap justify-between gap-3">
-          <button type="button" className="btn btn-white" onClick={() => goTo(1)}>← Voltar</button>
-          <button type="button" className="btn btn-red" onClick={() => goTo(3)}>Continuar → Pagamento</button>
+        <div className="sticky bottom-0 z-20 -mx-4 flex justify-between gap-3 border-t-2 border-ink bg-white p-3 shadow-[0_-4px_12px_rgb(0_0_0/.12)] sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+          <button type="button" className="btn btn-white flex-1 sm:flex-none" onClick={() => goTo(1)}>← Voltar</button>
+          <button type="button" className="btn btn-red flex-[2] sm:flex-none" onClick={() => goTo(3)}>Continuar → Pagamento</button>
         </div>
       </div>
 

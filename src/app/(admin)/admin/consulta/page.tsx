@@ -46,9 +46,9 @@ export default async function Consulta({ searchParams }: { searchParams: Promise
       ))}
       {rows.length > 0 && (
         <div className="card-flat overflow-x-auto">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Nome</th><th>Tam.</th><th>Pedido</th><th>Status</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.id}><td className="font-bold">{r.name}</td><td>{r.size}</td><td>{r.code}</td><td><StatusBadge status={r.status} /></td></tr>)}</tbody>
+            <tbody>{rows.map((r) => <tr key={r.id}><td className="cell-title font-bold">{r.name}</td><td data-label="Tamanho">{r.size}</td><td data-label="Pedido">{r.code}</td><td data-label="Status"><StatusBadge status={r.status} /></td></tr>)}</tbody>
           </table>
         </div>
       )}
